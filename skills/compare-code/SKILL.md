@@ -1,7 +1,7 @@
 ---
 name: compare-code
 description: Compare current branch with its base branch (master/main) for a WordPress plugin, review only the changed code against WordPress Coding Standards (WPCS), PSR-4, PSR-12, security, Gutenberg/JS, REST, performance and upgrade-path rules, verify every finding, give a definitive release decision, and generate a readme.txt-style changelog. Use when the user asks to "compare with master", "compare code", "release review of this branch", "is this branch release ready", or wants a branch review plus changelog.
-version: 1.8.0
+version: 1.9.0
 ---
 
 # Compare Code with Base Branch
@@ -351,7 +351,7 @@ Before writing, read the existing changelog (`CHANGELOG.md`, `readme.txt` `== Ch
 5. **`New:`** only when the feature or UI string is absent from `REL`. A redesign of something that exists is `Improved:`. Name the delta precisely (e.g. "now supports 49 languages" when `REL` had 17).
 6. **When unsure, leave it out (recommended option — do not ask).** If the evidence doesn't settle released-or-regression (e.g. a QC fix in shared code that a new feature also touches), exclude the entry from the changelog and list it, with its evidence, under "Excluded — unproven" in the report so the user can add it back. Never guess a regression into the changelog.
 
-Record the outcome in the report as a short table: entry, fix commit(s), evidence (origin of the changed lines, or the element that exists in `REL`), and the verdict (released fix, regression excluded, or excluded — unproven).
+Record the outcome in the report as a short table: entry, fix commit(s), evidence (origin of the changed lines, or the element that exists in `REL`), and the verdict (released fix, regression excluded, excluded — unproven, or excluded — not noteworthy; see the Noteworthy filter under Rules).
 
 **Prefixes (only these, in this order):**
 - **New:** new features, options, blocks, templates, integrations — each line names the feature **and the user benefit** (what the user can now do, or what it saves them), e.g. `New: Album layout to group galleries into one page, so visitors can browse every collection from a single place.`
@@ -379,6 +379,15 @@ Tested: WordPress 6.6.1 compatibility.
 - One change per line, plain text, sentence case, ends with a period. No bullets/bold/nesting.
 - Lists of three or more items use the Oxford comma ("Private, pending, and scheduled carousels"). Two items take no comma before "and"/"or" ("The navigation and pagination options").
 - Include only what users see or feel. Exclude refactors, renames, tests, tooling, internal hooks, dependency bumps — unless behavior visibly changes.
+- **Noteworthy only — run every line through this filter before writing it.** A line must pass all three: (1) a user of the released build would notice the change or rely on it; (2) it changes what the plugin *does* (a feature, a fixed bug, a security property, compatibility, clearly noticeable speed); (3) the user benefits from reading it in release notes. Leave the line out, even when it is user-visible and verified against `REL`, if it is:
+  - **Cosmetic polish with no behavior change:** label case or wording (`V1.2.4` → `v1.2.4`), icon/spacing/color tweaks, skeleton or placeholder loading states, reordered or restyled UI that works the same.
+  - **Code-standards hardening with identical behavior:** sanitizing or escaping added to satisfy PHPCS/WPCS where the commit or the code shows the output is unchanged (e.g. `wp_unslash()` + `sanitize_text_field()` on `$_SERVER` values that were already safe). Only a fix for an actual exploitable or user-affecting flaw is a `Fixed:` line.
+  - **Rewording of help text or descriptions** where the option's behavior is unchanged (a clearer description is not "Switching off X now does Y" if it always did Y).
+  - **Internal mechanics described alongside a real change:** keep the user-facing half and drop the rest ("Galleries load faster, with far fewer database queries." — not "…and Load More no longer rewrites its cache entry on every view").
+  - **Attack details in a security line:** no example URLs, payloads or parameters. Say what is now prevented.
+
+  When unsure, leave the line out (do not ask), and list it under "Excluded — not noteworthy" in the report's Changelog Verification table with a one-line reason, so the user can add it back.
+- **Apply the same filter to an existing changelog you were asked to check** (e.g. the branch's `readme.txt` entry): flag each non-noteworthy line in the report, naming the line and the reason.
 - **Never add regression fixes or regression improvements:** no `Fixed:` for bugs introduced by new code for the upcoming release and fixed after QC, and no `Improved:` for polish/tweaks to a feature that is new in this release (that work is part of its `New:` line), measured against the latest release tag (see "Verify each entry" above). When the evidence is unclear, leave the entry out — do not ask.
 - Security fixes: `Fixed:` in user terms, no exploit details.
 - Never write a `Tested:` line for a version the header/readme does not declare.
