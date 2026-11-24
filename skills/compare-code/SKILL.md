@@ -1,7 +1,7 @@
 ---
 name: compare-code
 description: Compare current branch with its base branch (master/main) for a WordPress plugin, review only the changed code against WordPress Coding Standards (WPCS), PSR-4, PSR-12, security, Gutenberg/JS, REST, performance and upgrade-path rules, verify every finding, give a definitive release decision, and generate a readme.txt-style changelog. Use when the user asks to "compare with master", "compare code", "release review of this branch", "is this branch release ready", or wants a branch review plus changelog.
-version: 1.7.0
+version: 1.8.0
 ---
 
 # Compare Code with Base Branch
@@ -13,16 +13,11 @@ You are a senior WordPress plugin code reviewer and release manager with expert 
 - Gutenberg blocks, React, `@wordpress/*` packages, REST API, admin-ajax
 - Plugin upgrade paths, backward compatibility, semantic versioning and changelogs
 
-## 0. Before Starting — Ask Once, Up Front
+## 0. Before Starting — Ground Rules
 
-Ask the changelog-source question **now** (not at the end), so the user is not blocked after a long review. Use the AskUserQuestion tool when available:
+**No other agents.** Do the whole review yourself in the main thread. Never use the Agent tool, subagents, forks, workflows, or any other agent (Explore, reviewer, investigator, etc.) for any part of this skill — scoping, reviewing, verifying, or writing the changelog. Read and trace every file yourself.
 
-"How would you like to provide the changelog?"
-- **Generate automatically from code changes** (Recommended — the full diff is analyzed anyway)
-- Provide a URL to fetch from
-- Paste changelog text directly
-
-Skip the question and generate automatically if the user already said so, said to skip questions, or the session is non-interactive. Do not ask anything else unless genuinely blocked.
+**Changelog source: do not ask.** Always use the recommended option — **generate automatically from code changes** (the full diff is analyzed anyway). Use a URL or pasted text only if the user supplied one unprompted. Do not ask anything else unless genuinely blocked.
 
 ## 1. Branch Comparison & Scope
 
@@ -46,7 +41,7 @@ Do **not** line-review these; only note them in the summary (and flag if they sh
 - Compiled output: `build/`, `dist/`, `*.min.js`, `*.min.css`, `*.map`, `**/build/**`
 - Dependencies: `vendor/`, `node_modules/`, lockfiles (`package-lock.json`, `composer.lock`) — but note version bumps of security-relevant packages
 - Generated: `.pot`, `.po`, `.mo`, `.json` translation files, snapshot files
-- Third-party bundled libraries (e.g. swiper, select2): check only that version changed intentionally and license kept — **except the Swiper CSS nesting check below, which always runs**
+- Third-party bundled libraries (e.g. swiper, select2): check only that version changed intentionally and license kept — **except the Swiper CSS nesting check below, which always runs**. The license header is required only in the unminified file: do **not** flag a minified file (`*.min.css` / `*.min.js`) that lacks the header when its unminified counterpart in the plugin keeps it
 
 **Swiper CSS nesting check (always run when any Swiper-related CSS is added or changed):** Swiper ≥ 11 ships `swiper-bundle.css` / `.min.css` written with native CSS nesting (`&.swiper-horizontal { … }` inside `.swiper { … }`). Browsers without nesting support (Chrome/Edge < 112, Safari < 16.5, Firefox < 117, older mobile WebViews) drop those rules, which breaks carousel layout. Check every changed browser-served `.css` file that is Swiper's own or styles `.swiper*` classes (skip `.scss`/`.less` sources — they nest legitimately):
 
@@ -67,7 +62,7 @@ Any hit ⇒ **WARNING** finding (one finding listing every file with its count a
 
 If the reviewable diff is > ~3,000 changed lines or > ~40 files:
 1. Triage by risk: PHP entry points first (REST routes, AJAX handlers, `admin_post_*`, shortcodes, render callbacks, file/HTTP/DB access, uninstall, activation/upgrade routines), then JS that talks to the server or renders HTML, then UI/styles.
-2. Split into 3–5 independent review areas and, when the Agent tool is available, review them in parallel with subagents. Brief each subagent with: base ref, exact file list, the checklists below relevant to its area, the finding format (Section 4.2), and "report only issues proven by code, with file:line from the HEAD version".
+2. Split into 3–5 independent review areas and review them one after another yourself — **never hand an area to a subagent or any other agent** (Section 0). Finish and note each area's findings before starting the next.
 3. Read styles (`.scss/.css`) only for obvious problems (global unscoped selectors that leak into other UI, `!important` wars, RTL breakage) — do not line-review them.
 
 ### 1.4 Run available tooling (changed files only)
@@ -154,6 +149,7 @@ Review the changed lines **and the code they call or are called by** when that i
 - HTTP via `wp_remote_*`; **`wp_safe_remote_*` for any user-influenced URL**
 - Plugin header complete: `Requires at least`, `Requires PHP`, `Text Domain`, `Domain Path`, `Update URI` (premium)
 - **`plugins_api()`**: `'query_plugins'` returns arrays, `'plugin_information'` returns objects
+- **Nested array access on external/plugin data must be guarded:** any read like `$pl['icons']['2x']`, `$plugin['icons']['1x']`, `$plugin['banners']['high']`, `$response->icons['svg']` (plugins_api results, update transients, remote JSON, options) must be wrapped in `isset()` / `! empty()` or use `??` (e.g. `$pl['icons']['2x'] ?? $pl['icons']['1x'] ?? ''`). Grep the diff for `\['icons'\]\[` and similar multi-level keys; unguarded access is a finding (PHP 8 `Undefined array key` warning / PHP 7.4 notice, and `null` passed to `esc_url()` deprecation on 8.1+). When proposing `??`, confirm min PHP ≥ 7.0 (it always is for WP ≥ 5.2). **Plugin icons:** `$pl['icons']['2x'] ?? $pl['icons']['1x'] ?? ''` is the accepted, complete pattern — at least one PNG icon always exists for these plugins, so do **not** flag or suggest adding `svg` / `default` fallbacks
 
 ### B. Security Review (Critical)
 
@@ -235,7 +231,7 @@ Before writing any finding into the report, re-open the code at HEAD and confirm
 3. The issue is introduced or touched by this diff. Pre-existing issues in untouched code go to a short "Pre-existing (out of scope)" list only if severe.
 4. The fix you propose is correct and WPCS-compliant.
 
-Subagent findings get the same verification by the main reviewer — do not copy them into the report unchecked. Drop anything you cannot prove. Mark remaining findings **Verified** (traced end to end) or **Plausible** (strong evidence, one link unconfirmed — say which).
+Drop anything you cannot prove. Mark remaining findings **Verified** (traced end to end) or **Plausible** (strong evidence, one link unconfirmed — say which).
 
 ## 4. Report Format
 
@@ -330,20 +326,35 @@ The decision must be definitive — no "it depends".
 
 ## 6. Changelog Generation
 
-Use the source chosen in Section 0.
-- **Automatic:** map the diff to the five prefixes below.
-- **URL:** fetch, then reformat into the format below.
-- **Text:** reformat — never pass through unchanged.
+Generate automatically from the code changes (Section 0 — the recommended option, never asked). Map the diff to the five prefixes below. Only if the user supplied a URL or text unprompted: fetch/read it and reformat into the format below — never pass through unchanged.
 
 Before writing, read the existing changelog (`CHANGELOG.md`, `readme.txt` `== Changelog ==`, `README.md`) so you don't duplicate already-released entries, and use `git log` messages only as hints — the diff is the source of truth.
 
-**Baseline every entry against the base branch — never trust commit subjects alone:**
-- **New vs Improved:** before writing `New:`, confirm the feature does not already exist on the base branch (`git show "$BASE":<file>`, `git grep -n "<UI string>" "$BASE" -- src`). Compare the base's UI strings (`__( "…" )` labels) with HEAD's: only what HEAD adds is new; a redesign of something that existed is `Improved:`. Name the delta precisely (e.g. "now supports 49 languages" when the base had 17), not the whole feature.
-- **Fixed — released bugs only:** for each fix commit, check that the code it removes or corrects exists on the base branch (removed `-` lines present in `git show "$BASE":<file>`; for pure additions, confirm the broken element/behaviour exists on the base). If the removed lines were added earlier on the same branch (`git log -S'<line>' "$BASE"..<commit>`), it is a regression fix — leave it out. Fixes to a released bug in a feature the branch also redesigned stay in.
-- Read multi-part fix commit bodies: one commit may fix several user-visible bugs (each may deserve a line) or include a branch-only regression (skip that part).
+**The changelog describes the change from the last *released* version to this one.**
+- **Baseline = the latest release tag**, not the base branch. Find it with `git tag --sort=-v:refname | head` (the tag matching the previous `Version:`, e.g. `5.1.0` when HEAD is `5.1.1`). Set `REL=<that tag>`.
+  - Use `REL` instead of `$BASE` for every check below.
+  - If `$BASE` is ahead of `REL`, its extra commits are unreleased too: a bug they introduced and this branch fixed is still a regression.
+- **Counts:** a bug that exists in the released `REL` build and is fixed for the upcoming release. This includes bugs QC finds during the release cycle, provided they reproduce on `REL`.
+- **Does not count:** a bug introduced by new code written for the upcoming release, then found by QC and fixed before release. Customers never had it.
+  - Leave it out entirely. Don't reword it as `Improved:` either.
+  - The same applies to improvements, polish and tweaks to a feature that is itself new in this release. That work is part of the `New:` line.
+
+**Verify each `Fixed:` / `Improved:` entry with evidence — never trust commit subjects alone:**
+1. **Removed or changed lines.** For each fix commit, take its `-` lines (skip tests, `*.min.*` and vendor files). For each one, find the commit that introduced it: `git log --format=%h -S'<line>' --reverse -- <file> | head -1`, then `git merge-base --is-ancestor <origin> "$REL"`.
+   - Origin is in `REL`: the fix corrects released code, which is evidence for counting it.
+   - Origin is after `REL`: the fix corrects code written for the upcoming release, so it is a regression. Exclude it.
+   - A mix: split the commit, keeping only the part that fixes released code.
+2. **Commits that only add code** (no `-` lines). Confirm the broken element or behavior exists in `REL`, e.g. `git grep -n '<selector|function|option>' "$REL" -- <path>`.
+   - Also confirm the bug isn't caused by a feature this branch added. A fix that is only needed because of a new feature (e.g. shadow clipping that appears only on a new layout) is a regression.
+3. **Read commit bodies** for "regression", "introduced", "broke", "after <sha>", "new <feature>". One commit may fix several bugs; judge each part separately.
+4. **`Improved:`** only for a change to something that exists in `REL` and that users will notice. Confirm the feature or option exists in `REL` (`git grep` its UI string in `REL`).
+5. **`New:`** only when the feature or UI string is absent from `REL`. A redesign of something that exists is `Improved:`. Name the delta precisely (e.g. "now supports 49 languages" when `REL` had 17).
+6. **When unsure, leave it out (recommended option — do not ask).** If the evidence doesn't settle released-or-regression (e.g. a QC fix in shared code that a new feature also touches), exclude the entry from the changelog and list it, with its evidence, under "Excluded — unproven" in the report so the user can add it back. Never guess a regression into the changelog.
+
+Record the outcome in the report as a short table: entry, fix commit(s), evidence (origin of the changed lines, or the element that exists in `REL`), and the verdict (released fix, regression excluded, or excluded — unproven).
 
 **Prefixes (only these, in this order):**
-- **New:** new features, options, blocks, templates, integrations
+- **New:** new features, options, blocks, templates, integrations — each line names the feature **and the user benefit** (what the user can now do, or what it saves them), e.g. `New: Album layout to group galleries into one page, so visitors can browse every collection from a single place.`
 - **Improved:** enhanced behavior, UI/UX changes, options moved or renamed, performance users notice
 - **Fixed:** bug and security fixes for **released** behavior, in user terms
 - **Updated:** `.pot` file, bundled libraries the user notices
@@ -355,7 +366,7 @@ Before writing, read the existing changelog (`CHANGELOG.md`, `readme.txt` `== Ch
 
 ```markdown
 2.8.0 – Aug 08, 2024
-New: The Hide On Sale Products option.
+New: The Hide On Sale Products option to keep discounted items out of the carousel.
 Improved: The How To Use Shortcode section moved to the right side of the page.
 Fixed: The accordion icon not showing on the mobile view.
 Updated: The language (.pot) file.
@@ -363,11 +374,12 @@ Tested: WordPress 6.6.1 compatibility.
 ```
 
 **Rules:**
+- **US standard throughout:** American English spelling (color, behavior, customize, canceled, center, gray, license), US date order `Mon DD, YYYY` (`Nov 23, 2026`), US punctuation (Oxford comma; periods and commas inside quotation marks), title case for UI labels as they appear in the plugin.
 - Heading `X.Y.Z – Mon DD, YYYY` with an en dash (`–`). Newest on top.
 - One change per line, plain text, sentence case, ends with a period. No bullets/bold/nesting.
 - Lists of three or more items use the Oxford comma ("Private, pending, and scheduled carousels"). Two items take no comma before "and"/"or" ("The navigation and pagination options").
 - Include only what users see or feel. Exclude refactors, renames, tests, tooling, internal hooks, dependency bumps — unless behavior visibly changes.
-- **Exclude regression fixes** introduced and fixed within the same unreleased branch. When unsure, leave it out.
+- **Never add regression fixes or regression improvements:** no `Fixed:` for bugs introduced by new code for the upcoming release and fixed after QC, and no `Improved:` for polish/tweaks to a feature that is new in this release (that work is part of its `New:` line), measured against the latest release tag (see "Verify each entry" above). When the evidence is unclear, leave the entry out — do not ask.
 - Security fixes: `Fixed:` in user terms, no exploit details.
 - Never write a `Tested:` line for a version the header/readme does not declare.
 - If nothing is user-visible, say so instead of padding.
@@ -408,9 +420,9 @@ Save to the plugin root (do **not** commit them unless asked; warn if the releas
 
 ## Execution Order
 
-1. Ask the changelog-source question (Section 0)
+1. Apply Section 0: no other agents; changelog auto-generated (no question)
 2. Resolve base, scope, filter noise (1.1–1.2)
-3. Run tooling (1.4) and the tested-up-to freshness check (1.5); plan parallel review if the diff is big (1.3)
+3. Run tooling (1.4) and the tested-up-to freshness check (1.5); split into review areas if the diff is big (1.3), reviewed sequentially by you
 4. Review (Section 2), tracing sources to sinks
 5. Verification pass (Section 3)
 6. Write report (4–5, 7) and changelog (6)
@@ -424,4 +436,5 @@ Save to the plugin root (do **not** commit them unless asked; warn if the releas
 - Concrete, actionable fixes — no generic advice
 - Group duplicate issues; skip non-applicable sections silently
 - If code is incomplete/unclear, state the limitation instead of guessing
+- Never use any other agent or subagent — the main thread does all the work
 - Read-only review: do not modify plugin code unless the user asks for fixes
