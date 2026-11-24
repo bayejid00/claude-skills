@@ -1,0 +1,367 @@
+# WordPress.org Plugin Submission Rules: Pre-Submit Checklist
+
+Compiled 2026-11-22. Sources:
+
+- **[EMAIL]**: every message from `plugins@wordpress.org` in the infinitytechcare inbox (8 threads, read one by one):
+  - *Profit Margin Calculator for WooCommerce*: submitted 11 Dec 2025, reviewed 17 Dec 2025 (Review ID `F1 profit-margin-calculator/infinitytechcare/17Dec25/T1`), approved 24 Dec 2025.
+  - *ShieldXen*: submitted 9 Nov 2026, reviewed 13 Nov 2026 (Review ID `F1 shieldxen/infinitytechcare/13Nov26/T3`), approved 16 Nov 2026.
+  - Submission confirmations, approval/SVN emails, and the "WordPress 7.0 / 7.1 is imminent" emails.
+- **[COMMON]**: Plugin Review Team "Common issues" page, https://developer.wordpress.org/plugins/wordpress-org/common-issues/ (last modified 20 Mar 2026). The team builds it from excerpts of its review emails.
+- **[G#n]**: Detailed Plugin Guidelines, https://developer.wordpress.org/plugins/wordpress-org/detailed-plugin-guidelines/ (last modified 11 Mar 2026).
+- **[BLOCK]**: Block-Specific Plugin Guidelines (applies only to single-block plugins submitted to the Block Directory).
+
+When an email is stricter than the handbook, follow the email. Reviewers judge submissions by what they write in emails. Example: the handbook only rules out 2–3 letter prefixes, but the review email says **at least 4**.
+
+---
+
+## Part A. What the reviewers actually flagged on your plugins (check these first)
+
+Both plugins were approved after **exactly one** fix round. That happened because every issue was fixed, similar code was searched for and fixed too, and the reply was short. Do the same again.
+
+| # | Plugin | Issue title (as emailed) | Exact code flagged | What fixed it |
+|---|---|---|---|---|
+| A1 | Profit Margin Calculator | **Generic function/class/define/namespace/option names** | `includes/class-pmcfw-admin.php:486`: `add_submenu_page('woocommerce', …, 'manage_options', 'pmc-settings', …)`. The reviewer tool reported *"This plugin is using the prefix "pmcfw" for 11 element(s)"* and *"Detected name: pmc-settings"*. | One prefix everywhere, including the **admin menu/page slug**. |
+| A2 | ShieldXen | **Writing data to disallowed or incorrect locations** | `src/Checks/Hardening/PhpInUploads.php:55`: `file_put_contents($file, self::probe(...))` wrote an executable PHP probe into uploads. It was rejected *"even though it is a temporary opt-in probe"*. | Removed the probe and its setting. The only remaining write is a `wp_tempnam()` temp zip that is deleted right after use, and that was **accepted**. |
+| A3 | ShieldXen | **Unclosed ob_start()** | `src/Admin/Admin.php:83`: `ob_start(static function ($html) use ($nonce) {… preg_replace('/<script…/', …)})`. The buffer was never closed for the rest of the admin request. | Removed output buffering. A static Content-Security-Policy header is sent instead. |
+
+### A1. Prefix rules, in detail [EMAIL] [COMMON]
+
+- [ ] Choose **one** prefix of **≥ 4 characters** that is unique to the plugin. The reviewer's suggestion was built from the plugin name: `profmaca_` for "**Prof**it **Ma**rgin **Ca**lculator". Do not use 2–3 letter prefixes.
+- [ ] The reviewer's tool **infers your dominant prefix and flags every name that doesn't use it**. A single outlier fails the review, even when the outlier is a shortened form of your own prefix (`pmc-` against `pmcfw`).
+- [ ] Prefix **all** of these (items marked ★ appear in the email; the rest are the same rule applied to other names):
+  - ★ functions: `function profmaca_save_post()`
+  - ★ classes: `class PROFMACA_Admin`, or a namespace: `namespace infinitytechcare\profitmargincalculator;`
+  - ★ constants/defines: `define( 'PROFMACA_PLUGIN_DIR', … )`
+  - ★ options: `update_option( 'profmaca_options', … )`
+  - ★ settings: `register_setting( 'profmaca_settings', 'profmaca_user_id', … )` (both group and name)
+  - ★ globals: `global $profmaca_options;`
+  - ★ AJAX actions: `add_action( 'wp_ajax_profmaca_save_data', … )`
+  - ★ **admin menu / submenu page slugs** (this was the A1 failure)
+  - `admin_post_*` actions, nonce actions, transients, post/user/term meta keys, cron hook names, custom `do_action`/`apply_filters` hook names, shortcodes, CPT/taxonomy names, REST namespaces, script/style handles, `wp_localize_script` JS object names, DB table names (`$wpdb->prefix . 'profmaca_…'`), block namespaces, cookie names, `add_image_size` names, WP-CLI commands.
+- [ ] Never start a standalone function with `__`, `wp_`, or `_`. Those are reserved for WordPress. They are fine as method names inside your classes.
+- [ ] Do not wrap your own functions/classes in `if ( ! function_exists() )` or `class_exists()`. If another plugin loads first, your plugin silently breaks. Use these guards only for shared libraries.
+- [ ] Core i18n functions (`__()`, `_n()`) are fine. The rule applies to names *you* create.
+
+### A2. Where a plugin may write data [EMAIL]
+
+- [ ] **Never write** to WordPress core dirs (`wp-admin`, `wp-includes`), other plugins'/themes' folders, **your own plugin folder**, the site root (only under specific exceptions), `wp-content` itself, or paths outside the WordPress install.
+  - Reasons: plugin and core folders are wiped on upgrade, many hosts are read-only or use non-default paths, and multisite breaks.
+- [ ] Order of preference:
+  1. **Database**, via the Settings API or options. This is preferred, especially for privileged data.
+  2. **Media uploader** for media (`media_handle_upload()`, `wp_handle_upload()`).
+  3. **Uploads dir, resolved at runtime**: `wp_upload_dir()` (never a hard-coded path), inside a folder **named after your slug**. If the data is not public, **protect it from direct access**.
+  4. Writing to `wp-content/…` is allowed only when the plugin's nature genuinely needs it (caching drop-ins, backup/migration storage).
+- [ ] **Never write executable PHP** anywhere, not even temporarily, opt-in, or "just to test". This was A2.
+- [ ] A temp file from `wp_tempnam()` that is deleted immediately after use was accepted (ShieldXen 0.1.2).
+- [ ] Never tell users to edit plugin files in order to make the plugin work.
+
+### A3. Output buffering [EMAIL]
+
+- [ ] Every `ob_start()` must be closed by `ob_get_clean()`, `ob_end_clean()`, `ob_end_flush()` or `ob_get_flush()` **in the same function scope**.
+- [ ] No hook, early `return`, `exit` or exception may be able to bypass the close.
+- [ ] Do not start a buffer on one hook and expect to close it on another, or never close it at all.
+- [ ] To modify the **whole page output**, use the core **template enhancement output buffer** (WordPress 6.9+) instead of your own buffer.
+
+### A4. Things reviewers told you to "get ahead of" [EMAIL]
+
+The first review is deliberately basic. After you fix those issues, a **full in-depth review of the entire plugin** follows, so fix the following before that second pass:
+- [ ] **Nonces**: on every form, AJAX handler, `admin-post` handler and state-changing link, together with a **capability check** (`current_user_can()`). Sanitize the nonce: `wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['profmaca_nonce'] ) ), 'profmaca_action' )`.
+- [ ] **Determine plugin and content directories correctly**: use `plugin_dir_path( __FILE__ )`, `plugin_dir_url( __FILE__ )`, `plugins_url()`, `plugin_basename()`, `wp_upload_dir()`, `content_url()`, `admin_url()`, `rest_url()`. Never hard-code `wp-content`, `wp-content/plugins/<slug>`, or `ABSPATH . 'wp-…'`, and never `require` `wp-load.php` or `wp-config.php`.
+
+---
+
+## Part B. Process rules from the review emails
+
+### B1. Before you click "Add your plugin"
+- [ ] **Plugin Check** (PCP) passes with **no errors**: `wp plugin check <slug>`. Automated tools have false positives and can miss issues, and passing them does not guarantee approval.
+- [ ] **PHPCS + WPCS** is clean (`phpcs --standard=WordPress`).
+- [ ] Tested on a **clean WordPress install with `WP_DEBUG` true**:
+  - no fatals, notices or deprecations on activation, use, deactivation or uninstall
+  - also tested on **WordPress Playground**, which every review email links
+- [ ] The plugin is **complete**. You can't "reserve" a name [G#16].
+- [ ] **Slug/permalink**: set it on the submission page. Read the confirmation email, because it states the slug that was assigned.
+  - Profit Margin was auto-assigned `profit-margin-calculator-for-woocommerce` and needed a change request to get `profit-margin-calculator`.
+  - **The slug can't be changed after approval.**
+- [ ] Contact email:
+  - it must keep working, with **no autoresponder** and no routing into a support/helpdesk system [G Developer Expectations]
+  - add `plugins@wordpress.org` to your contacts or allow list, including on any forwarder or alias
+  - never mark their emails as spam
+- [ ] Reviews are in **English only**.
+- [ ] You may upload a new zip from the submission page before the review starts.
+
+### B2. When the review email arrives
+- [ ] Read the whole email and **every linked doc**. Then **search your whole codebase for other occurrences** of each issue. Reviewers show examples, not every case.
+- [ ] Fix **everything**. If you doubt one item, fix all the others and ask about that one alongside the update, clearly and with an example.
+- [ ] **Bump the version**, test on a clean WP with `WP_DEBUG` on, and run Plugin Check again.
+- [ ] Upload the fixed zip via **"Add your plugin"**. You can re-upload during the review, and the team always checks the latest upload.
+- [ ] **Reply in the same review thread.** Not a new email, and not a reply to the submission confirmation.
+- [ ] Keep the reply **short**: no AI filler and no full changelog, because they re-review the entire plugin anyway. Template in Part H.
+- [ ] To change the slug, **state the exact desired permalink in the reply body**. Changing the display name does not change the slug.
+- [ ] Make real progress each round. If only a few issues are fixed, or the update fatals on activation, the plugin **may be rejected and never re-reviewed**.
+- [ ] Don't ask for a status update unless you have waited **a month or more**. If you replied, you are in the queue.
+- [ ] If the corrections are not done within **90 days**, the submission is rejected.
+
+### B3. The checklist reviewers ask you to confirm before replying [EMAIL]
+- [ ] I fixed all issues, based on the feedback and my own review, knowing that not every case was listed. I used Plugin Check, PHPCS + WPCS and similar tools.
+- [ ] I tested the updated plugin on a clean WordPress install with `WP_DEBUG` set to true.
+- [ ] I understand the review will be rejected if I overlook issues or fail to test.
+- [ ] I uploaded the updated version via "Add your plugin".
+- [ ] I replied to the review email concisely, with only the clarifications or context the team needs.
+- [ ] I did not list every change.
+
+### B4. After approval [EMAIL] [G#14] [G#15]
+- [ ] Commit access arrives within ~1 hour.
+  - SVN username = your WordPress.org username (`infinitytechcare`). It is **case-sensitive**, and an email address will not work.
+  - The SVN password is separate; set it in *Profile → Account & Security*. One password covers all your repos.
+- [ ] SVN is a **release** system, not git. Commit only deploy-ready code.
+- [ ] Use descriptive commit messages ("update" and "cleanup" are not), and avoid many small rapid commits. Readme-only "Tested up to" bumps are the exception.
+- [ ] Use `trunk/` plus `tags/<version>/`. Every release increments the version.
+  - **Stable tag** = the version and the tag folder. Never `trunk`.
+  - The trunk readme always reflects the current version.
+- [ ] Banners, icons and screenshots go in the SVN **`/assets`** folder, not inside the plugin.
+- [ ] Search and your profile can take up to **72 h** to update.
+- [ ] Keep **"Tested up to"** current. The plugin page warns when the plugin isn't marked compatible with one of the **last three majors**. Current: **7.1**, released 19 Aug 2026.
+- [ ] WordPress.org runs **Plugin Check on plugin updates** and emails you about issues, so run it before every SVN release.
+- [ ] Ongoing compliance is required, and violations can mean permanent removal:
+  - GPL code only
+  - source code maintained
+  - **no tracking without consent**
+  - **no restricting included functionality** (trialware)
+  - no review manipulation
+
+### B5. Core changes the "imminent release" emails called out [EMAIL]
+- [ ] **WP 7.0**:
+  - PHP 7.2/7.3 support dropped, so `Requires PHP` must be ≥ 7.4 (8.3 is recommended)
+  - new default admin theme "Modern", so check how your admin UI looks
+  - AI Client API
+  - Connectors API, a central screen for API keys
+  - PHP-only block registration
+- [ ] **WP 7.1**:
+  - the post editor is **always iframed**, so editor JS/CSS must not assume the canvas shares the admin `document`/`window`
+  - client-side media processing
+  - `@wordpress/components`: 40px default control height, and `Navigation` was removed in favour of `Navigator`
+  - persistent toolbar in the editors
+  - SVG Icon API
+  - jQuery UI 1.14.2
+  - Abilities API changes
+
+---
+
+## Part C. Security rules [COMMON]
+
+**Mantra: sanitize early, escape late, always validate.**
+
+### C1. Input
+- [ ] Sanitize **and** validate every `$_POST`, `$_GET`, `$_REQUEST`, `$_FILES`, `$_SERVER` and `$_COOKIE` value: `wp_unslash()` first, then a context-specific sanitizer.
+  - `sanitize_text_field`, `sanitize_textarea_field`, `sanitize_email`, `sanitize_key`, `sanitize_file_name`, `absint`, `intval`, `esc_url_raw`, `wp_kses_post`
+  - an allow-list check for enums
+- [ ] **Never process the whole superglobal** (`foreach ( $_POST … )`, `wp_unslash( $_POST )`, `array_map( …, $_GET )`). Read only the keys you need.
+- [ ] Check the type before sanitizing: a JSON field may be an array, and `esc_url_raw( array )` is a fatal on PHP 8.
+- [ ] `filter_input`, `filter_var` and their `_array` variants **must** pass a sanitizing filter, e.g. `FILTER_SANITIZE_NUMBER_INT`. Leaving it out means `FILTER_DEFAULT`, which does not sanitize.
+- [ ] Nonces: `wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['x'] ) ), 'action' )`, combined with `current_user_can()`.
+- [ ] Don't use escaping functions to sanitize, or sanitizing functions to escape.
+
+### C2. Output
+- [ ] Escape **every** echoed variable, option, meta value, translated string and generated value **at the point of output**. Sanitizing on save is not enough.
+  - `esc_html`, `esc_attr`, `esc_url`, `esc_textarea`, `esc_js`
+  - `wp_kses_post` or `wp_kses( $html, $allowed )` for HTML. `esc_html` is wrong for HTML because it strips the tags.
+- [ ] `esc_url_raw` is **not** an output escaper. Use `esc_url` to echo a URL.
+- [ ] Use `esc_html__`, `esc_attr__`, `esc_html_e` and `esc_attr_e` instead of a bare `__()`, `_e()` or `_ex()`. For `_ex`, use `echo esc_html( _x( … ) )`.
+- [ ] Use `wp_json_encode()` instead of `json_encode()`, and don't weaken escaping through its flags.
+- [ ] **No HEREDOC or NOWDOC**: sniffers can't see missing escaping inside them.
+- [ ] Return data instead of echoing it where possible, e.g. in REST or AJAX JSON.
+
+### C3. Database
+- [ ] Every query with variable data goes through `$wpdb->prepare()`.
+- [ ] For `IN ( … )` lists, build one placeholder per item: `implode( ', ', array_fill( 0, count( $ids ), '%d' ) )`.
+- [ ] Use `%i` for identifiers on WordPress 6.2+.
+
+### C4. Files and uploads
+- [ ] Don't use `move_uploaded_file()`; use `wp_handle_upload()` or `media_handle_upload()`.
+- [ ] Never use or reference `ALLOW_UNFILTERED_UPLOADS`, not even in a conditional. Add MIME types with the `upload_mimes` filter, and check them with `wp_get_mime_types()`.
+- [ ] Locations are covered in A2.
+
+### C5. Direct file access
+- [ ] Put `if ( ! defined( 'ABSPATH' ) ) { exit; }` at the top of every PHP file that can run code. Add it to class-only files too: the reviewers treat it as the standard fix.
+- [ ] Never load `wp-load.php`, `wp-config.php` or `wp-blog-header.php` directly. Use `admin-ajax.php`, `admin-post.php` or the REST API.
+
+### C6. REST and AJAX
+- [ ] Every `register_rest_route()` has a real `permission_callback`. `__return_true` is only acceptable for genuinely public, read-only data.
+- [ ] Every `wp_ajax_*` and `admin_post_*` handler checks a capability and a nonce.
+- [ ] `wp_ajax_nopriv_*` handlers expose nothing privileged.
+- [ ] Use `wp_safe_redirect()` followed by `exit`.
+
+---
+
+## Part D. Compatibility and code-standard rules [COMMON] [G#13]
+
+- [ ] Prefixes: see **A1**.
+- [ ] No short open tags: no `<?`, and the reviewers say `<?=` is "not worth it" either. Use `<?php` everywhere.
+- [ ] Don't change PHP settings globally:
+  - no `ini_set()` on `init` or in a constructor; if a setting is truly needed, scope it to the one function that needs it
+  - no `error_reporting()`
+  - no `date_default_timezone_set()`, because WordPress expects UTC and changing it breaks the GMT functions
+- [ ] **HTTP API, not cURL**: use `wp_remote_get`, `wp_remote_post`, `wp_safe_remote_*`. For cURL options, use the `http_api_curl` hook. cURL inside third-party vendor libraries is OK.
+- [ ] **Enqueue everything**: no raw `<script>`, `<style>` or `<link rel="stylesheet">` in PHP output.
+  - `wp_register_script` / `wp_enqueue_script` and `wp_register_style` / `wp_enqueue_style`
+  - inline code via `wp_add_inline_script` and `wp_add_inline_style`
+  - admin assets via `admin_enqueue_scripts`
+  - script attributes (async, defer, nonce, type) via core functions and filters (5.7+)
+- [ ] **Use the libraries bundled with core**; never ship your own copy of jQuery, jQuery UI, SimplePie, PHPMailer, PHPass, Atom Lib, React/ReactDOM, Lodash, Moment, Underscore, Backbone, etc. See the "Default Scripts" list on the `wp_enqueue_script` reference. Bundle only add-on files that core doesn't ship, and only those files, never a whole library for one file.
+- [ ] **Load nothing remotely**: no JS, CSS or images from CDNs (Google, cdnjs, jsDelivr, unpkg, code.jquery.com) or from your own domain. Bundle them locally.
+  - Allowed exceptions: Google Fonts (GPL-compatible), and calls to a real documented service (an API, oEmbed).
+  - Iframing a help page into the admin is **not** allowed [G#8].
+- [ ] **Libraries**:
+  - stable releases only, no alpha/beta/dev builds (unless a required feature needs one, and then explain why)
+  - no unmaintained libraries
+  - keep them up to date
+- [ ] **i18n**:
+  - text, context and text domain are **literal strings**, never variables or constants
+  - text domain = **slug**
+  - dynamic values go through `printf`/`sprintf` with placeholders and a `/* translators: %s: … */` comment
+- [ ] Plugin dependencies: use the `Requires Plugins:` header (6.5+).
+  - **Never activate or deactivate other plugins.** You may deactivate *your own* plugin only to prevent errors when a dependency is missing.
+- [ ] **No update checker**: no custom update calls, no phoning home for updates, and no interfering with core updates (`pre_set_site_transient_update_plugins`, `plugins_api`, …). WordPress.org hosts your updates.
+
+---
+
+## Part E. Guideline compliance [G#1–18] [COMMON]
+
+- [ ] **G1 GPL**: all code, data and images are GPLv2-or-later compatible, including third-party code.
+  - "GPLv2 or later" is recommended.
+  - Declare the **same license** in the readme and in the plugin header.
+- [ ] **G2 Responsibility**: verify the license of every included file before uploading.
+  - Follow every third-party service's or API's terms.
+  - If a license or terms can't be verified, the code or service can't be used.
+  - Never restore code you were told to remove.
+- [ ] **G3 Stable version**: the directory copy must be the real, current version. Don't distribute a newer one elsewhere while the hosted copy goes stale.
+- [ ] **G4 Human-readable code**: no obfuscation and no packer/mangler output; avoid names like `$z12sdf813d`.
+  - Minified or compiled JS/CSS needs **public source**: ship `src/` in the zip, **or** link the public repo in the readme.
+  - **Document the build tools** (npm, webpack, `@wordpress/scripts`, composer) in the readme.
+  - Using Composer means `composer.json` must be in the zip.
+- [ ] **G5 No trialware**: nothing locked behind payment, no features disabled after a trial or quota, no sandbox-only API access.
+  - Premium code belongs in a separate add-on hosted **off** WordPress.org.
+  - Upsells are OK if they follow G11.
+- [ ] **G6 SaaS is OK** if the service provides functionality of substance and is documented in the readme, ideally with a ToS link.
+  - Not OK: a "service" that only validates license keys, or code moved off-site just to look like a service.
+  - Not OK: a plugin that is only a storefront.
+- [ ] **G7 No tracking without consent**: contacting any external server requires an explicit **opt-in**, such as registration or a settings checkbox.
+  - Document what data is collected and why in the readme, with a privacy policy link.
+  - Not OK: auto-collecting data, tricking users into submitting data, offloading assets unrelated to a service, undocumented external data (blocklists), or ad networks that track.
+- [ ] **G8 No remote executable code**:
+  - no updates or plugin/theme installs from non-WordPress.org servers
+  - no installing a premium version of the same plugin
+  - no third-party CDN except for fonts
+  - no iframes for admin pages (use APIs instead)
+- [ ] **G9 Nothing illegal, dishonest or offensive**: keyword stuffing and black-hat SEO, paid or fake reviews, sockpuppets, implying users must pay for included features, **claiming to guarantee legal compliance**, using server resources (botnets, mining), passing off other people's code as your own.
+- [ ] **G10 No front-end credits or links** ("Powered by") unless the user opts in. The default must be **off**, and the plugin must work without them.
+- [ ] **G11 Don't hijack the admin**:
+  - notices are contextual or limited to your settings page
+  - site-wide notices and dashboard widgets are **dismissible**, or go away once the issue is resolved
+  - error notices explain the fix
+  - keep ads to a minimum, with no referral tracking
+- [ ] **G12 No readme spam**:
+  - **≤ 5 tags**
+  - no competitors' names as tags (a WooCommerce extension *may* use `woocommerce`)
+  - no keyword stuffing or repeated terms
+  - affiliate links must be disclosed and direct (no cloaking or redirects)
+  - write for humans
+- [ ] **G13 Core libraries only**: see Part D.
+- [ ] **G14 SVN is for releases**: see B4.
+- [ ] **G15 Bump the version for every release**: see B4.
+- [ ] **G16 Complete plugin at submission**: unused approved slugs can be reassigned.
+- [ ] **G17 Trademarks**: the name or slug must **not start with** another brand or project name ("WordPress", "WooCommerce", "Woo", "Elementor", "Google", "Stripe", "OpenAI"/"ChatGPT", …) unless you own or represent it.
+  - Use **"X for Brand"** instead: `profit-margin-calculator` / "Profit Margin Calculator **for WooCommerce**".
+  - Never put "wordpress" in a slug or domain.
+- [ ] **G18**: the team may change the guidelines, close plugins, or patch plugins for safety at any time.
+- [ ] **Unneeded files**:
+  - remove dev tools and folders (`node_modules`, bower, grunt), demos, unit tests, `.git`, `.github`, `.DS_Store`, logs, zips, and dev-only `vendor/` packages (`composer install --no-dev`)
+  - **keep** `composer.json` and `package.json`
+  - typical allowed file types: php, js, css, txt, md, png, svg, jpg, json, xml (plus translations and fonts); anything else must be justified
+- [ ] **No "premium" or paid-source libraries** inside a free plugin.
+
+---
+
+## Part F. Main file, headers and readme.txt [COMMON] [G#12] [G#15]
+
+- [ ] Main file name = **folder name = slug**: `hotspot-product-explorer/hotspot-product-explorer.php`. Avoid generic names like `plugin.php` or `main.php`.
+- [ ] The plugin header block is **only in the main file**, and complete:
+  - `Plugin Name`, `Plugin URI` (optional), `Description`, `Version`, `Requires at least`, `Requires PHP`, `Author`, `Author URI`, `License`, `License URI`, `Text Domain` (= slug), `Domain Path` (if you ship `/languages`), `Requires Plugins` (if there are dependencies)
+  - WooCommerce extras: `WC requires at least`, `WC tested up to`
+- [ ] `readme.txt` exists (not only README.md) and passes the **readme validator**: https://wordpress.org/plugins/developers/readme-validator/
+- [ ] `Contributors:` lists **WordPress.org usernames** (`infinitytechcare`).
+- [ ] `Tags:` has **≤ 5** relevant, non-competitor tags.
+- [ ] `Requires at least` and `Requires PHP` (≥ 7.4) **match** the plugin header.
+- [ ] `Tested up to:` = current major (7.1).
+- [ ] `Stable tag:` = the header `Version` exactly; SemVer; never `trunk`.
+- [ ] `License:` and `License URI:` are identical to the header.
+- [ ] The short description (the line under the headers) is ≤ 150 characters.
+- [ ] Sections:
+  - `== Description ==` explains clearly what the plugin does and how
+  - `== Installation ==`, `== Frequently Asked Questions ==`, `== Screenshots ==` (if you have any)
+  - `== Changelog ==`, `== Upgrade Notice ==`
+- [ ] An **`== External services ==`** section is **mandatory** if the plugin contacts *any* remote server, including your own. For each service, say:
+  - what the service is and what it's used for
+  - **what data is sent and when**
+  - a link to the service, its **Terms of Use** and its **Privacy Policy**
+- [ ] A **source code / build** note is needed if you ship minified or compiled assets: a public repo link plus build commands.
+- [ ] Credits for third-party libraries and assets, with their licenses.
+- [ ] Don't claim the plugin makes a site "GDPR compliant" or otherwise **legally compliant** [G#9].
+
+---
+
+## Part G. Block plugins [BLOCK] (only for a single-block plugin aimed at the Block Directory)
+
+A plugin that includes blocks alongside other features only needs Parts A–F. Block-name namespaces must still be unique and prefixed, and never `core/` or `wordpress/`.
+
+For a Block-Directory "Block Plugin":
+- [ ] It contains one top-level block. Parent/child pairs are allowed, such as list and list item.
+- [ ] No UI outside the editor: no options pages and no wp-admin menus.
+- [ ] Minimal PHP; prefer the REST API.
+- [ ] A valid `block.json` with `name`, `title`, `script` or `editorScript`, and `style` or `editorStyle`.
+- [ ] Unique namespace (author or slug).
+- [ ] The title describes what the block does and is not confusable with core blocks.
+- [ ] It works on its own: no required plugin or theme, no account, no login, no API key, no payment.
+- [ ] It doesn't use a cloud service for anything that can be done locally.
+- [ ] No ads, upsells or promotional notices.
+- [ ] Plugins that only style or extend existing blocks are not eligible for the Block Directory.
+
+---
+
+## Part H. Final commands and the reply template
+
+```bash
+SLUG=hotspot-product-explorer
+WP=/Applications/MAMP/htdocs/wpdevs
+
+# 1. Plugin Check: run both modes (new submission, and update scans)
+wp --path=$WP plugin check $SLUG
+wp --path=$WP plugin check $SLUG --mode=update
+
+# 2. WPCS
+phpcs --standard=WordPress --extensions=php --ignore=vendor/*,node_modules/*,build/* .
+
+# 3. Red-flag and prefix scan (global skill script)
+php ~/.claude/skills/wporg-gatekeeper/scripts/scan.php . 
+
+# 4. Clean-install test: WP_DEBUG + WP_DEBUG_LOG on, activate, use every screen, deactivate, uninstall, check debug.log
+# 5. Build the zip: the top folder must be the slug, and it must leave out dev files
+```
+
+**Reply template.** This follows the reply that got ShieldXen approved in one round: short, one line per issue, then testing.
+
+```
+Hi,
+
+Thanks for the review. I've uploaded version X.Y.Z.
+
+- <Issue title 1>: <one sentence on what changed>.
+- <Issue title 2>: <one sentence on what changed>.
+
+I also searched the rest of the code for similar cases and fixed them. Tested on a clean install with WP_DEBUG on, and Plugin Check reports no errors.
+
+[Only if needed: Please change the permalink to: <desired-slug>]
+
+Thanks,
+<Name>
+```
