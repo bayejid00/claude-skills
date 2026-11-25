@@ -1,7 +1,7 @@
 ---
 name: compare-code
 description: Compare current branch with its base branch (master/main) for a WordPress plugin, review only the changed code against WordPress Coding Standards (WPCS), PSR-4, PSR-12, security, Gutenberg/JS, REST, performance and upgrade-path rules, verify every finding, give a definitive release decision, and generate a readme.txt-style changelog. Use when the user asks to "compare with master", "compare code", "release review of this branch", "is this branch release ready", or wants a branch review plus changelog.
-version: 1.9.0
+version: 1.10.0
 ---
 
 # Compare Code with Base Branch
@@ -116,6 +116,48 @@ Rules:
 - Changelog: add `Tested: WordPress X.Y.Z compatibility.` / `Tested: WooCommerce X.Y.Z compatibility.` only when the header/readme actually declares that version (see Section 6). If the fix is pending, note in the summary that the `Tested:` line must be added together with the bump.
 
 Report the result in the header's **Compatibility Headers** table (Section 4.1) and raise findings for any WARNING.
+
+### 1.6 readme.txt and release metadata validation (always run)
+
+WordPress.org parses `readme.txt` on every import and silently drops or truncates what breaks its rules. The author learns only from an import warning after the release is live (e.g. *"One or more tags were ignored: … Please limit your plugin to 5 tags."*). Validate the **whole readme at HEAD on every review, whether or not the diff touches it**: pre-existing readme problems still ship with this release.
+
+```bash
+python3 -I - readme.txt <main-plugin-file>.php "$(git tag --sort=-v:refname | head -1)" <<'PY'
+import re, sys
+readme, main, last_tag = sys.argv[1], sys.argv[2], sys.argv[3]
+txt = open(readme, encoding='utf-8').read().replace('\r\n', '\n')
+php = open(main, encoding='utf-8').read()
+head, _, rest = txt.partition('\n\n')            # title + header block, then the rest
+hdr = {k.strip().lower(): v.strip() for k, v in re.findall(r'^([A-Za-z ]+):[ \t]*(.*)$', head, re.M)}
+name = re.search(r'^===\s*(.+?)\s*===', head, re.M)
+tags = [t.strip() for t in hdr.get('tags', '').split(',') if t.strip()]
+short = rest.strip().split('\n\n', 1)[0].strip()
+if short.startswith('=='):
+    short = ''
+pv = re.search(r'^\s*\*?\s*Version:\s*(\S+)', php, re.M)
+pn = re.search(r'^\s*\*?\s*Plugin Name:\s*(.+)$', php, re.M)
+print('name readme/header :', name and name.group(1), '|', pn and pn.group(1).strip())
+print('tags (%d)          :' % len(tags), tags)
+print('short desc (%d ch) :' % len(short), short[:160])
+for h in ('contributors', 'tags', 'requires at least', 'tested up to', 'requires php', 'stable tag', 'license'):
+    print('%-19s:' % h, hdr.get(h, 'MISSING'))
+print('Version header     :', pv and pv.group(1), '| last release tag:', last_tag or 'none')
+st = hdr.get('stable tag', '')
+print('changelog entry for stable tag:', bool(re.search(r'^=+\s*v?' + re.escape(st) + r'\b', txt, re.M)) if st else 'n/a')
+PY
+```
+
+Rules. Group every readme/metadata failure into **one** finding that lists each item with its `file:line`:
+- **Tags > 5** ⇒ **WARNING**. WordPress.org keeps only the first 5 and sends an import warning; the rest are ignored. Fix: name the 5 tags to keep (most-searched terms first) and drop the rest. Also flag as **Info** tags that waste a slot: duplicates or near-duplicates (`coming soon` / `coming soon page`), tags containing the plugin's own name, and tags containing "wordpress" or "plugin".
+- **Short description > 150 characters** ⇒ **WARNING** (WordPress.org truncates it). Missing ⇒ **WARNING**.
+- **Missing header** among `Contributors`, `Tags`, `Tested up to`, `Stable tag`, `License` ⇒ **WARNING**. Missing `Requires at least` or `Requires PHP` ⇒ **Info**; recommend values the code actually supports (check functions newer than the declared minimum, e.g. `get_terms( $args )` needs WP 4.5, `wp_date()` needs 5.3).
+- **`Stable tag` ≠ main file `Version:`**, or `Stable tag: trunk` ⇒ **WARNING**.
+- **Version not bumped:** `Version:` equals (or is lower than) the latest release tag while the diff ships code changes ⇒ **WARNING** (existing sites never receive the update). Check every other place the version lives too: version constant/variable in the main file, `package.json`, `composer.json`, the build script's version check.
+- **No changelog entry** for the `Stable tag` version in `readme.txt` `== Changelog ==` ⇒ **WARNING**.
+- **Readme title** (`=== Name ===`) differs from `Plugin Name:` ⇒ **Info**.
+- If `wp plugin check` (Plugin Check plugin) works on a local install that has this plugin, also run `wp plugin check <slug> --checks=plugin_readme,plugin_header_fields --format=json` and treat its errors as leads to verify.
+
+Report the result in the **Readme & Release Metadata** table (Section 4.1).
 
 ## 2. Comprehensive Code Review
 
@@ -264,6 +306,18 @@ Drop anything you cannot prove. Mark remaining findings **Verified** (traced end
 | WC requires at least / Requires at least / Requires PHP | … | — | listed for reference |
 ```
 Omit WooCommerce rows when the plugin has no WC headers and does not require WooCommerce.
+
+```markdown
+## Readme & Release Metadata
+| Check | Value (file:line) | Rule | Status |
+|-------|-------------------|------|--------|
+| Tags | 18 (`readme.txt:4`) | ≤ 5 | ✅ / ⚠️ (finding ID) |
+| Short description | 119 chars (`readme.txt:12`) | ≤ 150 | ✅ / ⚠️ |
+| Stable tag vs Version | 2.0.3 / 2.0.3 | equal | ✅ / ⚠️ |
+| Version vs last release tag | 2.0.3 / 2.0.2 | greater | ✅ / ⚠️ |
+| Changelog entry for Stable tag | present / missing | present | ✅ / ⚠️ |
+| Required headers | Contributors, Tags, Tested up to, Stable tag, License | all present | ✅ / ⚠️ |
+```
 
 ### 4.2 Findings
 
@@ -431,7 +485,7 @@ Save to the plugin root (do **not** commit them unless asked; warn if the releas
 
 1. Apply Section 0: no other agents; changelog auto-generated (no question)
 2. Resolve base, scope, filter noise (1.1–1.2)
-3. Run tooling (1.4) and the tested-up-to freshness check (1.5); split into review areas if the diff is big (1.3), reviewed sequentially by you
+3. Run tooling (1.4), the tested-up-to freshness check (1.5) and the readme/release metadata validation (1.6); split into review areas if the diff is big (1.3), reviewed sequentially by you
 4. Review (Section 2), tracing sources to sinks
 5. Verification pass (Section 3)
 6. Write report (4–5, 7) and changelog (6)
@@ -447,3 +501,4 @@ Save to the plugin root (do **not** commit them unless asked; warn if the releas
 - If code is incomplete/unclear, state the limitation instead of guessing
 - Never use any other agent or subagent — the main thread does all the work
 - Read-only review: do not modify plugin code unless the user asks for fixes
+- Every problem you notice goes in the report as a numbered finding and in the release checklist. Never mention a problem only in passing (in the chat summary, a "Limitations" note, or an aside) without a finding: an aside is easy to skip, and the release ships with it
