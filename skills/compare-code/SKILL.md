@@ -1,7 +1,7 @@
 ---
 name: compare-code
 description: Compare current branch with its base branch (master/main) for a WordPress plugin, review only the changed code against WordPress Coding Standards (WPCS), PSR-4, PSR-12, security, Gutenberg/JS, REST, performance and upgrade-path rules, verify every finding, give a definitive release decision, and generate a readme.txt-style changelog. Use when the user asks to "compare with master", "compare code", "release review of this branch", "is this branch release ready", or wants a branch review plus changelog.
-version: 1.10.0
+version: 1.11.0
 ---
 
 # Compare Code with Base Branch
@@ -67,7 +67,7 @@ If the reviewable diff is > ~3,000 changed lines or > ~40 files:
 
 ### 1.4 Run available tooling (changed files only)
 
-Run whatever exists; never install tools. Record results, and treat tool output as leads to verify, not findings.
+Run whatever exists; never install tools (only exception: the Plugin Check plugin on a local dev site, Section 1.7). Record results, and treat tool output as leads to verify, not findings.
 
 ```bash
 # PHP syntax on every changed PHP file (use the min PHP version binary if available)
@@ -155,9 +155,71 @@ Rules. Group every readme/metadata failure into **one** finding that lists each 
 - **Version not bumped:** `Version:` equals (or is lower than) the latest release tag while the diff ships code changes ⇒ **WARNING** (existing sites never receive the update). Check every other place the version lives too: version constant/variable in the main file, `package.json`, `composer.json`, the build script's version check.
 - **No changelog entry** for the `Stable tag` version in `readme.txt` `== Changelog ==` ⇒ **WARNING**.
 - **Readme title** (`=== Name ===`) differs from `Plugin Name:` ⇒ **Info**.
-- If `wp plugin check` (Plugin Check plugin) works on a local install that has this plugin, also run `wp plugin check <slug> --checks=plugin_readme,plugin_header_fields --format=json` and treat its errors as leads to verify.
+- Plugin Check's `plugin_readme` and `plugin_header_fields` results (Section 1.7) are leads for this section too.
 
 Report the result in the **Readme & Release Metadata** table (Section 4.1).
+
+### 1.7 Plugin Check (latest version, always run)
+
+Run the official [Plugin Check](https://wordpress.org/plugins/plugin-check/) plugin — the same tool the WordPress.org review team uses — at its **latest released version** against the whole plugin. Its errors block or delay WordPress.org review, and they ship with the release whether or not the diff introduced them.
+
+**1. Find the local WordPress install** that holds this plugin (walk up from the plugin folder to the directory with `wp-load.php`; the plugin must be at `wp-content/plugins/<slug>`). Use it only if it is a **local development site** (`wp option get siteurl` is `localhost`, `*.local`, `*.test`, `127.0.0.1`, or similar). No local install, no WP-CLI, or a non-local site ⇒ do not run; say "Plugin Check not run: <reason>" in Limitations.
+
+**2. Make sure Plugin Check is the latest version** (fetched live, never from memory):
+
+```bash
+cd <wp-root>
+LATEST=$(curl -sg 'https://api.wordpress.org/plugins/info/1.2/?action=plugin_information&request[slug]=plugin-check' \
+  | python3 -I -c "import json,sys;print(json.load(sys.stdin)['version'])")
+wp plugin list --name=plugin-check --fields=name,status,version   # installed?
+# Not installed:            wp plugin install plugin-check --activate
+# Older than $LATEST:       wp plugin update plugin-check
+# Installed but inactive:   wp plugin activate plugin-check
+```
+
+Changing the local site this way is allowed (it is a dev install); mention in the report what you installed, updated or activated. If the install/update fails (offline), run with the installed version and record that version and the failure in Limitations.
+
+**3. Run it** on the plugin, excluding only folders that do not ship (`node_modules`, `.git`, and directory entries from the release-zip excludes such as `.distignore`). Do **not** exclude `vendor/` or other folders that ship. `--require` loads Plugin Check's runtime checks:
+
+```bash
+cd <wp-root>
+wp plugin check <slug> --format=json --fields=file,line,type,code,message \
+  --exclude-directories=node_modules,<non-shipping dirs> \
+  --require=./wp-content/plugins/plugin-check/cli.php > <scratchpad>/plugin-check.out 2>&1
+```
+
+**4. Summarize: show every error, show only the number of warnings.** The output is a `FILE: …` line followed by a JSON array per file:
+
+```bash
+python3 -I - <scratchpad>/plugin-check.out <<'PY'
+import json, sys, collections
+rows = []
+for line in open(sys.argv[1], encoding='utf-8'):
+    line = line.strip()
+    if line.startswith('['):
+        rows += json.loads(line)
+errs = [r for r in rows if r.get('type') == 'ERROR']
+warns = [r for r in rows if r.get('type') == 'WARNING']
+print('Errors: %d  Warnings: %d' % (len(errs), len(warns)))
+by = collections.defaultdict(list)
+for r in errs:
+    by[r['code']].append(r)
+for code, rs in sorted(by.items(), key=lambda x: -len(x[1])):
+    locs = ', '.join('%s:%s' % (r['file'], r['line']) for r in rs[:5]) + (' …+%d more' % (len(rs) - 5) if len(rs) > 5 else '')
+    print('\n[%d] %s\n  %s\n  %s' % (len(rs), code, rs[0]['message'][:200], locs))
+PY
+```
+
+Rules:
+- **Errors:** list every error code in the report (count, message, up to 5 `file:line` locations plus "+N more"). Mark each code **introduced** (at least one location is on a line this diff added) or **pre-existing**.
+- **Warnings:** report the **total count only**. Do not list them, and do not raise findings from them, unless one is also a real security issue you verified in Section 2.
+- **Findings from errors** (verify each, per Section 3):
+  - Security codes (`WordPress.Security.*`, `WordPress.DB.PreparedSQL*`, nonce/capability checks) ⇒ trace them as in Section 2B; a real exploitable one is **CRITICAL**, otherwise WARNING.
+  - Guideline and directory codes (e.g. `library_core_files`, `OffloadedContent`, `plugin_header_no_license`, `missing_direct_file_access_protection`, `TextDomainMismatch`, `badly_named_files`, readme/header errors) ⇒ **WARNING**: WordPress.org review can reject or pend the plugin for them.
+  - Group all non-security Plugin Check errors into **one** finding with a per-code list; each security code gets its own finding.
+  - A false positive (e.g. a file the release zip excludes) is dropped from findings but still counted in the table, with the reason.
+
+Report the result in the **Plugin Check** table (Section 4.1).
 
 ## 2. Comprehensive Code Review
 
@@ -318,6 +380,16 @@ Omit WooCommerce rows when the plugin has no WC headers and does not require Woo
 | Changelog entry for Stable tag | present / missing | present | ✅ / ⚠️ |
 | Required headers | Contributors, Tags, Tested up to, Stable tag, License | all present | ✅ / ⚠️ |
 ```
+
+```markdown
+## Plugin Check
+**Version:** 2.2.0 (latest: 2.2.0, fetched YYYY-MM-DD) · **Run on:** local install `<siteurl>` · **Errors:** N · **Warnings:** N (count only)
+
+| Count | Error code | Message | Locations | Introduced / Pre-existing | Finding |
+|-------|-----------|---------|-----------|---------------------------|---------|
+| 140 | WordPress.WP.I18n.TextDomainMismatch | Expected 'slug' but got 'x' | `admin/inc/config.php:25`, … +135 more | Pre-existing | W4 |
+```
+If Plugin Check could not run, write "Not run: <reason>" in place of the table.
 
 ### 4.2 Findings
 
@@ -485,7 +557,7 @@ Save to the plugin root (do **not** commit them unless asked; warn if the releas
 
 1. Apply Section 0: no other agents; changelog auto-generated (no question)
 2. Resolve base, scope, filter noise (1.1–1.2)
-3. Run tooling (1.4), the tested-up-to freshness check (1.5) and the readme/release metadata validation (1.6); split into review areas if the diff is big (1.3), reviewed sequentially by you
+3. Run tooling (1.4), the tested-up-to freshness check (1.5) and the readme/release metadata validation (1.6) and Plugin Check at its latest version (1.7); split into review areas if the diff is big (1.3), reviewed sequentially by you
 4. Review (Section 2), tracing sources to sinks
 5. Verification pass (Section 3)
 6. Write report (4–5, 7) and changelog (6)
