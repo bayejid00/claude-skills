@@ -1,7 +1,7 @@
 ---
 name: wporg-release
-description: Ships a WordPress.org plugin release end to end, with the rules this user works by — release review fixes, version bump, readme changelog, git branch flow (branch → develop → master/main → tag), release zip, testing the zip, and the manual SVN deploy to trunk and tags. Also fixes WordPress.org's "Readme not updated after a major release" notice with a readme-only deploy, and writes the daily EOD report. Use when the user says "make it ready to release", "merge develop then master", "tag X.Y.Z", "build the zip", "deploy to wp.org / SVN trunk and tag", "release as X.Y.Z", "readme not updated after a major release", "update only the readme on wp org", or "make an EOD".
-version: 1.0.0
+description: Ships a WordPress.org plugin release end to end, with the rules this user works by — release review fixes, version bump, readme changelog, git branch flow (branch → develop → master/main → tag), release zip, testing the zip, and the manual SVN deploy to trunk and tags. Also fixes WordPress.org's "Readme not updated after a major release" notice with a readme-only deploy. Use when the user says "make it ready to release", "merge develop then master", "tag X.Y.Z", "build the zip", "deploy to wp.org / SVN trunk and tag", "release as X.Y.Z", "readme not updated after a major release", or "update only the readme on wp org".
+version: 1.1.0
 ---
 
 # WordPress.org Release
@@ -89,18 +89,4 @@ WordPress.org flags a major release whose description does not mention its new f
 - Report: what shipped, commit hashes, tag, SVN revision, zip path, what was verified and what was not.
 - Leftovers: test pages, open editor tabs with unsaved changes, untracked files. Do not trash test pages the user keeps for release checks.
 
-## 7. EOD report
-
-When the user asks for an EOD, write it from the session's actual work, as a numbered list with short details per plugin:
-
-```
-**End of Day (EOD) Report – <Weekday>, <Mon DD, YYYY>**
-
-1. **<Plugin> (<version>)**
-   - <what was checked / fixed>
-   - <released to WordPress.org (trunk + tag) / pushed to git>
-...
-N. **Collaboration:** worked with team members as expected.
-```
-
-Name each plugin by its product name, include the version released, and say "(not deployed)" for anything tagged but not shipped. Do not claim work that did not happen in the session.
+For the daily report, use the `eod-report` skill.
