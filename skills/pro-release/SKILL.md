@@ -1,14 +1,16 @@
 ---
 name: pro-release
-description: Release readiness and release for a Pro (commercial, non-WordPress.org) WordPress plugin, with the rules this user works by. A developer hands over a work branch; the skill reviews the code, tests the changed features (AI in the browser plus a manual checklist), writes the changelog, merges branch → develop → master/main, builds a build-files-only zip (no source, no package.json/composer.json), verifies the zip works on its own, tags and publishes a GitHub release with the zip attached, and writes the hand-off message with the release link for the manager. Use when the user says "pro release", "review the developer's branch", "release readiness for pro", "test and release the pro plugin", "tag and publish the release", "send the zip to sir", "zip with changelog link", or names a Pro plugin branch to release.
-version: 1.0.0
+description: Release readiness and release for a Pro (commercial, non-WordPress.org) WordPress plugin, with the rules this user works by. A developer hands over a work branch; the skill runs compare-code until it says RELEASE READY (telling the user what to fix and re-running after each fix), tests the changed features (AI in the browser plus a manual checklist), waits for the user's manual OK, checks develop and master/main for merge conflicts, writes the changelog, merges branch → develop → master/main, builds a build-files-only zip (no source, no package.json/composer.json), verifies the zip works on its own, tags and publishes a GitHub release with the zip attached, and writes the hand-off message with the release link for the manager. Use when the user says "pro release", "review the developer's branch", "release readiness for pro", "test and release the pro plugin", "tag and publish the release", "send the zip to sir", "zip with changelog link", or names a Pro plugin branch to release.
+version: 1.1.0
 ---
 
 # Pro Plugin Release
 
 Run the steps in this order and stop at the user's checkpoints:
 
-**0 Intake → 1 Review → 2 Test → 3 Changelog → 4 Merge → 5 Build zip → 6 Verify zip → 7 Tag + GitHub release → 8 Hand-off → 9 Report**
+**0 Intake → 1 Review gate (compare-code until RELEASE READY) → 2 Test → 2b User approval → 3 Changelog → 4 Conflict check + merge → 5 Build zip → 6 Verify zip → 7 Tag + GitHub release → 8 Hand-off → 9 Report**
+
+Two gates stop the flow: **compare-code must say RELEASE READY** (step 1), and **the user must give a manual OK** (step 2b). Never merge before both.
 
 The plugin's own `CLAUDE.md` wins over this file where they differ (branch names, commit style, version locations, build/package scripts).
 
@@ -30,9 +32,18 @@ The plugin's own `CLAUDE.md` wins over this file where they differ (branch names
 - Scope: `git log --oneline <last-tag>..<branch>` and `git diff --stat origin/develop...<branch>`. Note what the branch claims to do (new feature, fix, improvement).
 - Next version: from the user, else propose one (patch for fixes, minor for features) and confirm.
 
-## 1. Code review (release readiness)
+## 1. Review gate: compare-code until RELEASE READY
 
-- Run `/compare-code` (base = `master`/`main` or the last tag). Fix blockers, or list them for the developer if the user wants it sent back.
+Run the `compare-code` skill on the developer's branch (base = `master`/`main`). Its Release Decision decides what happens next:
+
+- **RELEASE READY** → go to step 2.
+- **Anything else** (NOT READY, READY WITH FIXES, blockers or must-fix items listed) → **stop**. Tell the user exactly what must be fixed: each blocker with `file:line`, why it matters and the fix. Then either:
+  - fix it on the branch if the user asks you to (commit on the developer's branch, no AI attribution), or
+  - wait for the developer to push fixes (`git pull` the branch when the user says it's updated).
+- **After every fix, re-run `compare-code`** so its report and Release Decision are updated (it rewrites `CODE_REVIEW_REPORT_FOR_<branch>.md`). Repeat until the decision is RELEASE READY. Never continue on an old or stale decision.
+- Show the user the final decision line and the report path before moving on.
+
+Also check, as part of the review:
 - Version consistency: plugin header `Version:`, the version constant, `readme.txt` Stable tag/changelog if the plugin has one, `package.json` if the build reads it.
 - Pro-specific checks:
   - License / update-checker code changed only on purpose.
@@ -50,7 +61,18 @@ The plugin's own `CLAUDE.md` wins over this file where they differ (branch names
   - Browser console has no new errors; `wp-content/debug.log` has no new notices, warnings or fatals.
   - Regression spot-check of one unchanged main feature.
 - **Manual checklist** for the user, generated from the diff and the changelog: one line per New / Improved / Fix item, with where to click and what to expect.
-- Record results: passed, failed (with steps), not tested and why. Do not merge while a failure is open unless the user decides to.
+- Record results: passed, failed (with steps), not tested and why.
+- **A failed test sends the flow back to step 1**: report the failure, get it fixed on the branch, re-run `compare-code` (the decision must be RELEASE READY again), then re-test the failed item.
+
+## 2b. User approval (manual OK — always required)
+
+Before any merge, stop and present to the user:
+- The compare-code decision (RELEASE READY) and report path.
+- AI test results: passed / failed / not tested.
+- The manual checklist for their own testing.
+- The proposed version and changelog draft.
+
+Then **wait for the user's explicit OK** ("okay", "approved", "go ahead"). This approval is required every release, even if the original message said "release it" — that earlier instruction does not replace this checkpoint. If the user reports a problem from their manual testing, go back to step 1.
 
 ## 3. Changelog
 
@@ -67,7 +89,29 @@ Draft from the diff in user terms, dated today, in the GitHub release format the
 
 Write it to a notes file in the scratchpad for step 7. If the plugin keeps a changelog in `readme.txt` or `CHANGELOG.md`, update that too (in its own format) and bump the version in every place from step 1, committed on the branch before merging.
 
-## 4. Merge
+## 4. Conflict check, then merge
+
+Only after step 2b approval.
+
+**First check both merges for conflicts without touching any branch:**
+
+```bash
+git fetch origin
+# branch → develop
+git merge-tree --write-tree --name-only origin/develop origin/<branch> \
+  && echo "develop: no conflict" || echo "develop: CONFLICT"
+# develop (with the branch merged) → master/main
+DEV_TIP=$(git merge-tree --write-tree origin/develop origin/<branch> | head -1)
+git merge-tree --write-tree --name-only origin/master "$(git commit-tree "$DEV_TIP" -p origin/develop -p origin/<branch> -m check)" \
+  && echo "master: no conflict" || echo "master: CONFLICT"
+```
+
+(`git merge-tree --write-tree` needs git 2.38+. It exits non-zero and lists the conflicting files when there is a conflict. On older git, do a trial merge with `git merge --no-commit --no-ff` and then `git merge --abort`.)
+
+- **Any conflict → stop.** Show the conflicting files and ask the developer (or the user) to resolve them on the branch — usually by merging `develop` into the branch. Do not resolve feature logic by guessing. After it is resolved, re-run `compare-code` (step 1) because the code changed, then re-check conflicts.
+- Also check that `develop` and `master`/`main` are not behind their remotes, and that `master` has nothing `develop` lacks (`git log --oneline origin/develop..origin/master`); if it does, tell the user before merging.
+
+**No conflicts → merge:**
 
 ```bash
 set -e
