@@ -5,6 +5,7 @@ Compiled 2026-11-22, updated 2026-11-26. Sources:
 - **[EMAIL]**: every message from `plugins@wordpress.org` in the infinitytechcare and bayejid00 inboxes, read one by one:
   - *Profit Margin Calculator for WooCommerce*: submitted 11 Dec 2025, reviewed 17 Dec 2025 (Review ID `F1 profit-margin-calculator/infinitytechcare/17Dec25/T1`), approved 24 Dec 2025.
   - *ShieldXen*: submitted 9 Nov 2026, reviewed 13 Nov 2026 (Review ID `F1 shieldxen/infinitytechcare/13Nov26/T3`), approved 16 Nov 2026.
+  - *Hotspot Product Explorer*: submitted about 22 Nov 2026. Automated naming pre-review on 24 Nov 2026 (Review ID `AUTOPREREVIEW TRM hotspot-product-explorer/infinitytechcare/24Nov26/T2`), pended for a generic name. See A6. Renamed to *Calloutix – Interactive Product Hotspots* and approved on 25 Nov 2026.
   - *Filtrova – Filterable Post Show* (bayejid00): submitted 25 Nov 2026, automated pre-review pended it 26 Nov 2026 (Review ID `AUTOPREREVIEW filtrova-filterable-post-show/bayejid00/26Nov26/T1`). See A5.
   - Submission confirmations, approval/SVN emails, and the "WordPress 7.0 / 7.1 / 7.2 is imminent" emails.
 - **[COMMON]**: Plugin Review Team "Common issues" page, https://developer.wordpress.org/plugins/wordpress-org/common-issues/ (last modified 20 Mar 2026). The team builds it from excerpts of its review emails.
@@ -17,14 +18,15 @@ When an email is stricter than the handbook, follow the email. Reviewers judge s
 
 ## Part A. What the reviewers actually flagged on your plugins (check these first)
 
-Profit Margin and ShieldXen were approved after **exactly one** fix round. That happened because every issue was fixed, similar code was searched for and fixed too, and the reply was short. Do the same again.
+Profit Margin and ShieldXen were approved after **exactly one** fix round, and Calloutix after one rename. That happened because every issue was fixed, similar code was searched for and fixed too, and the reply was short. Do the same again.
 
 | # | Plugin | Issue title (as emailed) | Exact code flagged | What fixed it |
 |---|---|---|---|---|
 | A1 | Profit Margin Calculator | **Generic function/class/define/namespace/option names** | `includes/class-pmcfw-admin.php:486`: `add_submenu_page('woocommerce', …, 'manage_options', 'pmc-settings', …)`. The reviewer tool reported *"This plugin is using the prefix "pmcfw" for 11 element(s)"* and *"Detected name: pmc-settings"*. | One prefix everywhere, including the **admin menu/page slug**. |
 | A2 | ShieldXen | **Writing data to disallowed or incorrect locations** | `src/Checks/Hardening/PhpInUploads.php:55`: `file_put_contents($file, self::probe(...))` wrote an executable PHP probe into uploads. It was rejected *"even though it is a temporary opt-in probe"*. | Removed the probe and its setting. The only remaining write is a `wp_tempnam()` temp zip that is deleted right after use, and that was **accepted**. |
 | A3 | ShieldXen | **Unclosed ob_start()** | `src/Admin/Admin.php:83`: `ob_start(static function ($html) use ($nonce) {… preg_replace('/<script…/', …)})`. The buffer was never closed for the rest of the admin request. | Removed output buffering. A static Content-Security-Policy header is sent instead. |
-| A5 | Filtrova – Filterable Post Show | **Have you read the guidelines and this plugin complies with them?** (automated pre-review, no file:line given) | The tool "detected patterns" for two guidelines: *"Any included code must be GPL-compatible"* (G1 & G4: the four freedoms, including studying the **source**) and *"Plugins must not restrict or lock functionality"* (G1, G5 & G9, SaaS clarified in G6). The scanner had no check for either, so it passed. | Pending (26 Nov 2026). Clear every `G1`/`G4`/`G5`/`G9` scan item (A5), then reply in the thread. Record here what fixed it. |
+| A5 | Filtrova – Filterable Post Show | **Have you read the guidelines and this plugin complies with them?** (automated pre-review, no file:line given) | The tool "detected patterns" for two guidelines: *"Any included code must be GPL-compatible"* (G1 & G4: the four freedoms, including studying the **source**) and *"Plugins must not restrict or lock functionality"* (G1, G5 & G9, SaaS clarified in G6). The scanner had no check for either, so it passed. | Fixed 26 Nov 2026 (upload and reply pending). All code was already original, GPLv2 or later and unminified. The locked-functionality match was dormant upsell code in the block editor, switched off by an empty Pro URL: options tagged `pro`, `isPro` / `proUrl` flags, variables named `locked`, PRO labels, an "… is part of Filtrova Pro" note, a promo box and Pro-only CSS. All of it was removed from the free plugin. The Pro add-on now adds its own options through a generic `wp.hooks` filter (`fpshow.editor.options`) and its controls through `fpshow.editor.slot`. |
+| A6 | Hotspot Product Explorer | **Is the name of this plugin descriptive and distinctive, and does it respect the trademarks and project names of others?** (automated pre-review, before any human review) | Display name "Hotspot Product Explorer", slug `hotspot-product-explorer`. The AI said it is *"a generic descriptive name that begins with a functional term and does not include a distinctive identifier"*, and suggested "InfinityTechCare Product Hotspot Explorer" / `infinitytechcare-product-hotspot-explorer`. | Renamed to "Calloutix – Interactive Product Hotspots" (a coined word first) and replied with the new permalink; approved 25 Nov 2026. |
 
 ### A1. Prefix rules, in detail [EMAIL] [COMMON]
 
@@ -89,11 +91,68 @@ Since Nov 2026 the first email can come from an **automated pre-review** (`Revie
   - a feature that works until a limit ("3 carousels in the free version", "Limit reached, upgrade") or a trial ("trial ended", "days left")
   - a license-key check in the free plugin (`activate_license`, `license_key`, `edd_action`, purchase codes) that turns features on. A service that only validates a license is not SaaS (G6).
   - Freemius premium code in the free build: `*__premium_only()` functions or `'is_premium' => true`
-- [ ] Allowed instead (G11): describe the Pro add-on in **one** settings page, dismissible notice or menu item, **without** showing its controls inside the free settings. The Pro add-on is a separate plugin, hosted off WordPress.org, and adds its own fields when active.
+- [ ] **Switched-off code counts too.** The tool reads the code, not the screen. Filtrova was pended with its upsell turned off (an empty Pro URL), because the free block still held options tagged `pro: '…'`, `isPro` / `proUrl` flags, variables named `locked`, PRO labels, an "… is part of Pro" note, a promo box and Pro-only CSS. Remove all of it, comments included.
+- [ ] **The add-on brings its own options.** The free plugin offers only generic, documented hooks that any developer could use: PHP filters and actions, `wp.hooks` JS filters (for example one that adds options to a choice control) and JS events. The Pro add-on adds its labels, option definitions, drawings, CSS and controls through them. No free code path should exist that only the paid add-on switches on, such as a `pro` flag that turns labels into controls.
+- [ ] Allowed instead (G11): describe the Pro add-on in **one** settings page, dismissible notice or menu item, **without** showing its controls inside the free settings. The Pro add-on is a separate plugin, hosted off WordPress.org, and adds its own fields when active. For a first submission the safest choice is no upsell at all: promote Pro on your website.
 - [ ] Readme (G9): describe what *this* plugin does. Don't mark list items "(Pro)" in the feature list, and don't say the free version is "limited". A separate `== Pro version ==` paragraph is fine.
 - [ ] Older approved plugins (e.g. logo-carousel-free) still have locked Pro fields. They are grandfathered, **not** a template for a new submission.
 
 **Reply.** The email asks you to reply in the same thread even if you decide nothing needed changing; that is how the plugin goes back into the queue. If nothing is changed within three months, the submission is rejected. Template in Part H.
+
+### A6. The name and slug must be distinctive [EMAIL]
+
+This check now runs **automatically, before the human review**. Hotspot Product Explorer got it about 1 day 17 hours after submission, as a "Review in Progress" email whose Review ID starts with `AUTOPREREVIEW TRM`. The submission stays pended until you fix the name and reply. Only then does the code review start.
+
+- [ ] **No generic, descriptive-only names.** A name made only of functional words is flagged even when it contains no trademark. Examples: "Hotspot Product Explorer", "Filterable Post Show", "Profit Margin Calculator".
+- [ ] **Put a distinctive identifier at the beginning**: your brand (`InfinityTechCare …`) or a coined word (`ShieldXen`, `Priconix`). At the end it doesn't count: "Prices for WooCommerce by infinitytechcare" fails.
+- [ ] These do **not** make a name distinctive:
+  - a few extra letters ("AB Prices for WooCommerce")
+  - a generic word such as Easy, Simple, Advanced, Smart, Ultimate, Pro or Lite
+  - a portmanteau with a trademark ("PricesPress", "WooPrices")
+- [ ] **No similarity with other plugins.** "Similar" also means similar naming patterns, lookalike names and similar meanings, not only the same words.
+  - Before submitting, search the name and each part of it on Google, DuckDuckGo, Bing, ChatGPT and wordpress.org/plugins.
+  - If something similar exists, rename and search again.
+- [ ] **Trademarks** go at the end, after "for" or "with". A safe pattern is `<Brand or coined word> <What it does> for <Trademark>`. The email's examples, for a plugin that integrates with WooCommerce:
+
+| Name | Verdict |
+|---|---|
+| WooCommerce Prices Updater | Fails: implies affiliation |
+| Prices Updater WooCommerce | Fails: no "for"/"with" structure to show no affiliation |
+| Prices for WooCommerce | Fails: too generic |
+| Prices for WooCommerce by infinitytechcare | Fails: the identifier must be at the start |
+| AB Prices for WooCommerce | Fails: a few letters are not distinctive |
+| PricesPress for WooCommerce | Fails: portmanteau with the WordPress trademark |
+| Prices Updater for WooCommerce | Fails: similar to existing plugins |
+| Easy Prices Updater for WooCommerce | Fails: a generic word does not fix similarity |
+| Priconix Sync for WooCommerce | OK: original and unique |
+| infinitytechcare Prices Updater for WooCommerce | OK: unique identifier, and "for" shows there is no affiliation |
+
+- [ ] The same trademark rules apply to:
+  - your WordPress.org username and display name
+  - every contributor's username and display name
+  - the plugin's URLs
+  - its icons and banners
+- [ ] **Built for a client?** The client must own the plugin on WordPress.org, and they can add you as a committer. Their permission to use the name is not enough.
+- [ ] **When the name check flags you:**
+  1. Choose a new name and slug, and run the similarity search again.
+  2. Change the display name in the plugin header **and** in the readme title (`=== Name ===`).
+  3. Change the slug everywhere in the code: the `Text Domain` header, every i18n call (PHP and JS), `block.json` `textdomain`, and the folder and main file names. The prefix can stay as it is.
+  4. Upload the new zip via "Add your plugin". A Text Domain warning is expected until the team changes the slug on their side.
+  5. Reply in the same thread and state the new permalink explicitly (template in Part H). You don't need to wait for the slug confirmation before uploading.
+- [ ] The AI's suggested name is only a suggestion; a human may still object to it. Renaming without understanding the issue usually fails again. If you ignore the issue, the submission is rejected.
+- [ ] `scan.php` flags generic names (the A6 checks) using the system word list. It can't check similarity with other plugins: always do the search by hand.
+- [ ] **Vet a coined name before using it.** When Hotspot Product Explorer was renamed (Nov 2026), 22 candidates were tested before "Calloutix" passed. What failed:
+  - **Run an exact-quote Google search (`"name"`), not only a WordPress.org search.** Reject the name if a company, app, agency or Instagram brand already uses it, especially in e-commerce, web or software. Pinvora (decor blog and a Pinterest app), InfinityPointer (web agency), Dotvora (e-commerce designer), Hovira (online shop) and Lumaqi (tech company) all failed this way.
+  - **Reject it if Google says "Did you mean …"** and corrects it to an existing brand: Tagvora became Tavora, and Glimvo became Glimbo®.
+  - **Search WordPress.org for lookalikes, not only the exact slug.** The slug `pointifier` was free, but "Pointify – Interactive Hotspot for Elementor" exists.
+  - **Avoid stems that hint at another brand or a crowded category:**
+    - Pin (Pinterest)
+    - Shield (security)
+    - Cart ("Add to Cart")
+    - point, spot, map and dot, for hotspot plugins
+    - Short "-ora" and "-vora" words are mostly taken.
+  - **Your own brand works only if nobody else owns it.** infinitytechcare.com belongs to an unrelated Odoo ERP company, so "InfinityTechCare …" would imply affiliation.
+  - **The brand must lead the slug too.** Brand only (`calloutix`) and brand plus descriptor both pass. The plugin ended up as `calloutix-interactive-product-hotspots`, which matches the slug WordPress.org derives from the display name "Calloutix – Interactive Product Hotspots". The descriptor is then fixed in the URL forever, and the text domain gets long. Keep the prefix short (`calloutix`) whichever slug you pick.
 
 ---
 
@@ -106,7 +165,8 @@ Since Nov 2026 the first email can come from an **automated pre-review** (`Revie
   - no fatals, notices or deprecations on activation, use, deactivation or uninstall
   - also tested on **WordPress Playground**, which every review email links
 - [ ] The plugin is **complete**. You can't "reserve" a name [G#16].
-- [ ] **Slug/permalink**: set it on the submission page. Read the confirmation email, because it states the slug that was assigned.
+- [ ] **Name check (A6)**: the name and slug start with your brand or a coined word, and searching the name and each part of it finds no similar plugin. This is checked automatically within about two days of submitting.
+- [ ] **Slug/permalink**: WordPress.org builds the slug from the display name. If you want a different one, write the exact slug in the **Additional Information** field of the submission form. Read the confirmation email, because it states the slug that was assigned.
   - Profit Margin was auto-assigned `profit-margin-calculator-for-woocommerce` and needed a change request to get `profit-margin-calculator`.
   - The slug is built from the **whole display name**, tagline included: "Filtrova – Filterable Post Show" became `filtrova-filterable-post-show`. If you want `filtrova`, set it on the submission page before the review, or state it in the reply.
   - **The slug can't be changed after approval.**
@@ -118,6 +178,11 @@ Since Nov 2026 the first email can come from an **automated pre-review** (`Revie
 - [ ] You may upload a new zip from the submission page before the review starts.
 
 ### B2. When the review email arrives
+- [ ] Know which stage you are in. Reviews come in stages, and each one is a separate "Review in Progress" email in the same thread:
+  1. **Automated naming pre-review**: Review ID starts with `AUTOPREREVIEW TRM`, about two days after submitting, and only when the name looks generic. It is partly AI-written, and the AI parts are marked with ✨. It covers only the name, slug and trademarks (A6).
+  2. **Automated guideline pre-review**: Review ID `AUTOPREREVIEW <slug>/<user>/<date>/T1 …`, about a day after submitting. It lists guideline patterns its tools matched, not code lines (A5).
+  3. **First human review**: the Review ID started with `F1` for Profit Margin and ShieldXen. It covers code, security and guidelines, and is deliberately basic.
+  4. **Full in-depth review** of the whole plugin after your first fixes (A4).
 - [ ] Read the whole email and **every linked doc**. Then **search your whole codebase for other occurrences** of each issue. Reviewers show examples, not every case.
 - [ ] Fix **everything**. If you doubt one item, fix all the others and ask about that one alongside the update, clearly and with an example.
 - [ ] **Bump the version**, test on a clean WP with `WP_DEBUG` on, and run Plugin Check again.
@@ -280,7 +345,7 @@ Since Nov 2026 the first email can come from an **automated pre-review** (`Revie
   - Using Composer means `composer.json` must be in the zip.
 - [ ] **G5 No trialware**: nothing locked behind payment, no features disabled after a trial or quota, no sandbox-only API access. Disabled "Pro" fields in the free settings count as locked features (A5).
   - Premium code belongs in a separate add-on hosted **off** WordPress.org.
-  - Upsells are OK if they follow G11.
+  - Upsells are OK if they follow G11, but upsell or Pro code in the free plugin triggers the automated pre-review (A5), even when it is switched off.
 - [ ] **G6 SaaS is OK** if the service provides functionality of substance and is documented in the readme, ideally with a ToS link.
   - Not OK: a "service" that only validates license keys, or code moved off-site just to look like a service.
   - Not OK: a plugin that is only a storefront.
@@ -310,7 +375,8 @@ Since Nov 2026 the first email can come from an **automated pre-review** (`Revie
 - [ ] **G15 Bump the version for every release**: see B4.
 - [ ] **G16 Complete plugin at submission**: unused approved slugs can be reassigned.
 - [ ] **G17 Trademarks**: the name or slug must **not start with** another brand or project name ("WordPress", "WooCommerce", "Woo", "Elementor", "Google", "Stripe", "OpenAI"/"ChatGPT", …) unless you own or represent it.
-  - Use **"X for Brand"** instead: `profit-margin-calculator` / "Profit Margin Calculator **for WooCommerce**".
+  - Use **"X for Brand"** instead, and make X distinctive (A6): "infinitytechcare Prices Updater **for WooCommerce**". "Profit Margin Calculator for WooCommerce" was approved in Dec 2025, but the automated name check now flags names like it as too generic.
+  - No portmanteaus with a trademark ("PricesPress", "WooPrices").
   - Never put "wordpress" in a slug or domain.
 - [ ] **G18**: the team may change the guidelines, close plugins, or patch plugins for safety at any time.
 - [ ] **Unneeded files**:
@@ -328,6 +394,7 @@ Since Nov 2026 the first email can come from an **automated pre-review** (`Revie
   - `Plugin Name`, `Plugin URI` (optional), `Description`, `Version`, `Requires at least`, `Requires PHP`, `Author`, `Author URI`, `License`, `License URI`, `Text Domain` (= slug), `Domain Path` (if you ship `/languages`), `Requires Plugins` (if there are dependencies)
   - WooCommerce extras: `WC requires at least`, `WC tested up to`
 - [ ] `readme.txt` exists (not only README.md) and passes the **readme validator**: https://wordpress.org/plugins/developers/readme-validator/
+- [ ] The readme title (`=== Name ===`) starts with the header `Plugin Name`. A tagline after it is fine: "ShieldXen – Malware Scanner & Site Security Audit" was approved. When you rename, change both.
 - [ ] `Contributors:` lists **WordPress.org usernames** (`infinitytechcare`).
 - [ ] `Tags:` has **≤ 5** relevant, non-competitor tags.
 - [ ] `Requires at least` and `Requires PHP` (≥ 7.4) **match** the plugin header.
@@ -416,6 +483,21 @@ Thanks for the review. I've uploaded version X.Y.Z.
 - Locked functionality: no feature is restricted. [If you removed something: I removed the disabled Pro options from the settings.] The Pro version is a separate plugin that is not hosted on WordPress.org.
 
 Tested on a clean install with WP_DEBUG on, and Plugin Check reports no errors.
+
+Thanks,
+<Name>
+```
+
+**Reply to the automated naming pre-review (A6).** Upload the renamed version first, then reply in the same thread:
+
+```
+Hi,
+
+Thanks for the review. I've renamed the plugin to "<New Name>" and uploaded the new version.
+
+Please change the permalink to: <new-slug>
+
+I searched for the new name and its parts and found no similar plugins. The plugin header, readme title and text domain all use the new name and slug.
 
 Thanks,
 <Name>

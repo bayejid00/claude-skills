@@ -1,7 +1,7 @@
 ---
 name: wporg-gatekeeper
-description: Pre-submission gate for the WordPress.org Plugin Directory, built from the real plugins@wordpress.org review emails this user has received plus the official guidelines. Runs a static scan for the exact issues reviewers flagged before (prefix outliers such as admin menu slugs, unclosed ob_start, writing files or PHP to disallowed locations, and the automated pre-review's GPL-compatibility and locked-functionality patterns: non-GPL or unknown library licenses, obfuscated or source-less code, disabled Pro fields, trials, quotas, license checks), with a license inventory, then Plugin Check and PHPCS/WPCS, then a manual guideline pass, and gives a SUBMIT / FIX FIRST verdict. Also drafts the short reply to a "Review in Progress" email and checks release readiness (Stable tag, Tested up to, packaging). Use when the user says "before we submit", "submit to wordpress.org", "wp.org / plugin directory check", "will this pass plugin review", "Add your plugin", "the plugins team replied", "review in progress", "pended", "AUTOPREREVIEW", "have you read the guidelines", "GPL-compatible", "restrict or lock functionality", "reply to the reviewer", "prepare the release zip", or asks whether a plugin is ready for the directory.
-version: 1.1.0
+description: Pre-submission gate for the WordPress.org Plugin Directory, built from the real plugins@wordpress.org review emails this user has received plus the official guidelines. Runs a static scan for the exact issues reviewers flagged before (generic plugin names caught by the automated naming pre-review, prefix outliers such as admin menu slugs, unclosed ob_start, writing files or PHP to disallowed locations, and the automated pre-review's GPL-compatibility and locked-functionality patterns: non-GPL or unknown library licenses, obfuscated or source-less code, disabled Pro fields, trials, quotas, license checks), with a license inventory, then Plugin Check and PHPCS/WPCS, then a manual guideline pass, and gives a SUBMIT / FIX FIRST verdict. Also drafts the short reply to a "Review in Progress" email and checks release readiness (Stable tag, Tested up to, packaging). Use when the user says "before we submit", "submit to wordpress.org", "wp.org / plugin directory check", "will this pass plugin review", "Add your plugin", "the plugins team replied", "review in progress", "pended", "AUTOPREREVIEW", "have you read the guidelines", "GPL-compatible", "restrict or lock functionality", "plugin name is too generic", "rename the plugin / change the slug", "reply to the reviewer", "prepare the release zip", or asks whether a plugin is ready for the directory or whether a plugin name is acceptable.
+version: 1.2.0
 ---
 
 # WordPress.org Submission Gatekeeper
@@ -12,12 +12,13 @@ The full rule list is in `rules.md`, next to this file. **Read it before reviewi
 - **Parts C–G**: security, compatibility, guideline, readme and block rules.
 - **Part H**: commands and the reply template.
 
-Two rules come from the review emails and are stricter than the handbook:
+Three rules come from the review emails and are stricter than the handbook:
+- **The name and slug must start with a distinctive identifier**: your brand or a coined word. A name built only from descriptive words ("Hotspot Product Explorer") is pended by the automated naming pre-review before any human sees the code (rules.md A6).
 - **The prefix must be at least 4 characters**, and every name must use it, including admin menu and page slugs. `pmc-settings` failed against the prefix `pmcfw`.
 - **Never write executable PHP anywhere**, even temporarily or opt-in.
 
 And one from the automated pre-review (rules.md A5, Filtrova):
-- **No locked features and only GPL-compatible code.** A free plugin that shows Pro fields disabled, has trials, quotas or license checks, or bundles a library under a non-GPL license (or minified code without its source) is pended before a human looks at it.
+- **No locked features and only GPL-compatible code.** A free plugin that shows Pro fields disabled, has trials, quotas or license checks, or bundles a library under a non-GPL license (or minified code without its source) is pended before a human looks at it. Upsell code that is switched off counts too: keep Pro names, PRO labels, promo boxes and `pro` flags out of the free plugin, and let the add-on bring its own options through generic hooks.
 
 ## Workflow
 
@@ -61,7 +62,12 @@ Read the code behind every VERIFY item. Then go through rules.md:
 - **A5 / G5 locked features**: open the settings screens, blocks and widgets in the browser if possible. Nothing is shown disabled, greyed out, or behind an "Upgrade" modal; nothing stops after a trial or count; no license key turns features on. Upsells live in one dismissible place, not inside the free controls.
 - **G5–G11**: no locked features or trialware. Every external call is listed in the readme's `== External services ==` section with what is sent, when, and ToS and privacy links. Tracking is opt-in. Front-end credits are off by default. Notices are dismissible and scoped.
 - **Readme (F)**: Contributors are WordPress.org usernames, ≤ 5 tags, Stable tag = Version, Tested up to = current, license matches the header, short description ≤ 150 chars. Source/build notes are present if minified assets ship. No legal-compliance claims.
-- **G17**: the name and slug do not start with another brand ("X for WooCommerce", not "WooCommerce X").
+- **A6 / G17 name**:
+  - The name and slug start with a brand or coined word.
+  - They do not start with another brand ("X for WooCommerce", not "WooCommerce X") and contain no trademark blend ("PricesPress").
+  - The readme title starts with the header name.
+  - Search the name and each of its parts on a search engine and wordpress.org/plugins. The scanner can't check similarity, so report what you found or ask the user to check.
+  - For an A6 BLOCKER, check the name before keeping it: drop it only if one of its words really is a brand or a coined word that the word list happens to treat as common.
 
 ### 5. Verify before reporting
 Open each finding's file and line and confirm it. Drop false positives, and list what you dropped in one line so the user can see why. Never report an unverified finding as a blocker.
@@ -90,6 +96,7 @@ php ~/.claude/skills/wporg-gatekeeper/scripts/scan.php "$OUT/$SLUG"   # PACKAGIN
 ### 8. Replying to a review email
 - Read the email in full, using the Gmail connector or Chrome if the user asks. Also read the submission confirmation: it states the slug that was assigned.
 - **Automated pre-review** (`Review ID: AUTOPREREVIEW …`, "Have you read the guidelines and this plugin complies with them?"): it lists guideline patterns, not lines. Run the scan and treat every `G1`/`G4`/`G5`/`G6`/`G9` item and the license inventory as the issue list (rules.md A5). Reply in the thread even when nothing needed fixing, with the A5 template in Part H: libraries and their licenses, and that no feature is locked.
+- **Naming pre-review** (`AUTOPREREVIEW TRM …`, "Is the name of this plugin descriptive and distinctive…"): follow the A6 steps. Propose 2–3 names that start with the user's brand or a coined word, and check each one with the scanner and a search. The user picks the name. Then rename the header, the readme title, the text domain in PHP, JS and `block.json`, and the folder and main file, and use the A6 reply template in Part H.
 - Fix every listed issue **and every similar occurrence**. Bump the version, run steps 1–3 again, and test on a clean WordPress install with `WP_DEBUG` on.
 - Draft the reply from rules.md Part H. Keep it to one line per issue plus a testing line, with no changelog and no filler. Include a permalink request only if the slug must change.
 - **Never send email.** Hand the draft to the user. They reply in the **same thread**, after uploading via "Add your plugin".

@@ -6,7 +6,8 @@
  *
  * Also flags the guideline patterns the automated pre-review emails about:
  * non-GPL / unknown licenses and obfuscation (G1, G2, G4) and locked or
- * restricted functionality (G5, G6, G9). See rules.md A5.
+ * restricted functionality (G5, G6, G9). See rules.md A5. And generic plugin
+ * names that the automated naming pre-review pends (A6).
  *   --prefix  Prefixes the plugin is meant to use. If omitted, the dominant prefix is
  *             inferred the way the review team's tool does ("This plugin is using the
  *             prefix X for N element(s)"). The slug is always accepted as a prefix.
@@ -1060,6 +1061,213 @@ if ( null === $readme ) {
 	}
 	if ( preg_match( '/\b(?:gdpr|ccpa|ada|wcag)[- ]compliant\b|guarantee[sd]? (?:legal )?compliance/i', $readme ) ) {
 		gk_add( 'VERIFY', 'G9 compliance claim', 'The readme seems to claim the plugin makes a site legally compliant. That is not allowed.', 'readme.txt', 0 );
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* Name and slug distinctiveness (A6)                                  */
+/* ------------------------------------------------------------------ */
+
+/*
+ * The automated naming pre-review (Review ID "AUTOPREREVIEW TRM ...") pends
+ * names built only from generic, descriptive words, such as "Hotspot Product
+ * Explorer". A word counts as distinctive when it is the author's brand, or a
+ * coined word: not in the system word list, not a generic tech term, not a
+ * trademark, and not two common words joined together.
+ */
+
+/**
+ * The system word list, lower-cased (macOS and most Linux systems ship one).
+ *
+ * @return array<string,bool> Empty when no list is available.
+ */
+function gk_dict() {
+	static $dict = null;
+	if ( null === $dict ) {
+		$dict = array();
+		foreach ( array( '/usr/share/dict/words', '/usr/dict/words' ) as $f ) {
+			if ( is_readable( $f ) ) {
+				foreach ( (array) file( $f, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES ) as $w ) {
+					$dict[ strtolower( trim( $w ) ) ] = true;
+				}
+				break;
+			}
+		}
+	}
+	return $dict;
+}
+
+/**
+ * Generic product and tech words that old word lists do not hold.
+ *
+ * @return array<string,int>
+ */
+function gk_generic_terms() {
+	static $g = null;
+	if ( null === $g ) {
+		$g = array_flip( array( 'ai', 'ajax', 'api', 'app', 'addon', 'admin', 'analytics', 'auto', 'backend', 'backup', 'blog', 'block', 'bot', 'builder', 'cache', 'captcha', 'cart', 'carousel', 'chat', 'chatbot', 'checkout', 'cms', 'cookie', 'cpt', 'crm', 'css', 'csv', 'custom', 'dashboard', 'data', 'dev', 'digital', 'docs', 'ecommerce', 'editor', 'email', 'embed', 'export', 'faq', 'feed', 'field', 'filterable', 'form', 'frontend', 'gallery', 'gdpr', 'grid', 'hotspot', 'html', 'icon', 'image', 'import', 'inline', 'js', 'json', 'kit', 'lightbox', 'lite', 'login', 'lookbook', 'media', 'menu', 'mega', 'meta', 'mini', 'mobile', 'modal', 'multi', 'multisite', 'omni', 'uber', 'newsletter', 'online', 'page', 'pdf', 'php', 'plugin', 'popup', 'portfolio', 'post', 'pro', 'qr', 'rest', 'rss', 'schema', 'search', 'security', 'seo', 'shop', 'shortcode', 'signup', 'sitemap', 'site', 'slider', 'sms', 'social', 'store', 'svg', 'sync', 'tab', 'tech', 'toolkit', 'tool', 'ui', 'ux', 'video', 'web', 'webhook', 'website', 'widget', 'wp', 'xml' ) );
+	}
+	return $g;
+}
+
+/**
+ * Whether a word is a dictionary or generic word, also in plural or derived
+ * forms the word list does not hold (prices, updater, explorers).
+ *
+ * @param string $w Lower-case word.
+ * @return bool
+ */
+function gk_is_common( $w ) {
+	$d = gk_dict();
+	$g = gk_generic_terms();
+	if ( isset( $d[ $w ] ) || isset( $g[ $w ] ) ) {
+		return true;
+	}
+	foreach ( array( 'ies' => 'y', 'es' => '', 's' => '', 'ers' => '', 'er' => '', 'r' => '', 'ed' => '', 'd' => '', 'ing' => '', 'able' => '' ) as $suffix => $add ) {
+		if ( strlen( $w ) > strlen( $suffix ) + 2 && substr( $w, -strlen( $suffix ) ) === $suffix ) {
+			$base = substr( $w, 0, -strlen( $suffix ) ) . $add;
+			if ( isset( $d[ $base ] ) || isset( $g[ $base ] ) ) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+/**
+ * Classify one name word: brand, coined, compound (two common words joined,
+ * such as "hotspot" or "jetshield") or common.
+ *
+ * @param string   $w      Lower-case word.
+ * @param string[] $brands Normalized author and contributor names.
+ * @param string[] $tm     Trademark words (never distinctive for you).
+ * @return string
+ */
+function gk_word_kind( $w, array $brands, array $tm ) {
+	if ( in_array( $w, $brands, true ) ) {
+		return 'brand';
+	}
+	if ( in_array( $w, $tm, true ) || strlen( $w ) < 4 || gk_is_common( $w ) ) {
+		return 'common';
+	}
+	for ( $i = 3, $n = strlen( $w ); $i <= $n - 3; $i++ ) {
+		if ( gk_is_common( substr( $w, 0, $i ) ) && gk_is_common( substr( $w, $i ) ) ) {
+			return 'compound';
+		}
+	}
+	return 'coined';
+}
+
+/**
+ * Judge a display name (or a slug turned into words).
+ *
+ * Words after "for" or "with" name the integration target and never count.
+ * A distinctive word only after "by" is too late: it must be at the start.
+ *
+ * @param string   $text   Name, or slug with hyphens replaced by spaces.
+ * @param string[] $brands Normalized author and contributor names.
+ * @param string[] $tm     Trademark words.
+ * @return array{0:string,1:string[]} Verdict (ok, late, weak, generic) and the words behind it.
+ */
+function gk_name_check( $text, array $brands, array $tm ) {
+	$words = static function ( $s ) {
+		return array_values( array_filter( preg_split( '/[^a-z0-9]+/', strtolower( $s ) ), 'strlen' ) );
+	};
+	$parts  = preg_split( '/\s+(for|with|by)\s+/i', trim( $text ), -1, PREG_SPLIT_DELIM_CAPTURE );
+	$base   = $words( $parts[0] );
+	$byline = array();
+	for ( $i = 1; $i + 1 < count( $parts ); $i += 2 ) {
+		if ( 'by' === strtolower( $parts[ $i ] ) ) {
+			$byline = array_merge( $byline, $words( $parts[ $i + 1 ] ) );
+		}
+	}
+
+	$strong = array();
+	$weak   = array();
+	foreach ( $base as $pos => $w ) {
+		$k = gk_word_kind( $w, $brands, $tm );
+		if ( 'brand' === $k || 'coined' === $k ) {
+			$strong[ $pos ] = $w;
+		} elseif ( 'compound' === $k ) {
+			$weak[] = $w;
+		}
+	}
+	// A brand written as several words: "Infinity Tech Care Prices".
+	$joined = implode( '', $base );
+	foreach ( $brands as $b ) {
+		$p = strpos( $joined, $b );
+		if ( false !== $p ) {
+			$strong[ 0 === $p ? 0 : 1000 ] = $b;
+		}
+	}
+
+	if ( isset( $strong[0] ) ) {
+		return array( 'ok', array( $strong[0] ) );
+	}
+	if ( $strong ) {
+		return array( 'late', array_values( $strong ) );
+	}
+	foreach ( $byline as $w ) {
+		$k = gk_word_kind( $w, $brands, $tm );
+		if ( 'brand' === $k || 'coined' === $k ) {
+			return array( 'late', array( $w ) );
+		}
+	}
+	if ( $weak ) {
+		return array( 'weak', $weak );
+	}
+	return array( 'generic', $base );
+}
+
+if ( ! empty( $H['Plugin Name'] ) ) {
+	$pname  = $H['Plugin Name'];
+	$tm_all = isset( $tm ) ? $tm : array();
+	$brands = array();
+	foreach ( array_merge( array( isset( $H['Author'] ) ? $H['Author'] : '' ), explode( ',', isset( $R['Contributors'] ) ? $R['Contributors'] : '' ) ) as $b ) {
+		$b = preg_replace( '/[^a-z0-9]/', '', strtolower( $b ) );
+		if ( strlen( $b ) >= 4 ) {
+			$brands[] = $b;
+		}
+	}
+	$brands  = array_values( array_unique( $brands ) );
+	$no_dict = ! gk_dict();
+	$rough   = $no_dict ? ' (No system word list was found, so this is a rough check.)' : '';
+
+	list( $nv, $nw ) = gk_name_check( $pname, $brands, $tm_all );
+	if ( 'generic' === $nv ) {
+		gk_add( $no_dict ? 'VERIFY' : 'BLOCKER', 'A6 generic name', "'$pname' is built only from generic, descriptive words. The automated naming pre-review pended Hotspot Product Explorer for exactly this. Start the name and the slug with a distinctive identifier: your brand or a coined word (see rules.md A6)." . $rough, $slug . '.php', 0 );
+	} elseif ( 'late' === $nv ) {
+		gk_add( 'WARN', 'A6 identifier position', "The distinctive part of '$pname' (" . implode( ', ', $nw ) . ') is not at the start. Reviewers want it first: "Prices for WooCommerce by infinitytechcare" fails, "infinitytechcare Prices Updater for WooCommerce" passes.', $slug . '.php', 0 );
+	} elseif ( 'weak' === $nv ) {
+		gk_add( 'WARN', 'A6 weak name', "Only '" . implode( "', '", $nw ) . "', two common words joined, makes '$pname' stand out. Reviewers may still call it generic. Search wordpress.org and a search engine for similar names, or start with your brand." . $rough, $slug . '.php', 0 );
+	}
+
+	// The slug must carry the identifier too.
+	list( $sv ) = gk_name_check( str_replace( '-', ' ', $slug ), $brands, $tm_all );
+	if ( 'ok' === $nv && 'ok' !== $sv ) {
+		gk_add( 'WARN', 'A6 slug', "The name has a distinctive identifier but the slug '$slug' does not start with it. Use a slug that does, and state it when you submit.", '', 0 );
+	}
+
+	// Trademark blends: "PricesPress", "WooPrices".
+	foreach ( preg_split( '/[^a-z0-9]+/', strtolower( $pname . ' ' . str_replace( '-', ' ', $slug ) ) ) as $w ) {
+		if ( strlen( $w ) < 6 || in_array( $w, $tm_all, true ) || gk_is_common( $w ) ) {
+			continue;
+		}
+		if ( preg_match( '/press$|^woo|wordpress|woocommerce|gutenberg|elementor/', $w ) ) {
+			gk_add( 'WARN', 'A6 portmanteau', "'$w' blends a trademark or project name into a word. Reviewers reject portmanteaus such as \"PricesPress\".", '', 0 );
+			break;
+		}
+	}
+
+	// WordPress.org builds the slug from the display name.
+	$auto = trim( preg_replace( '/[^a-z0-9]+/', '-', strtolower( $pname ) ), '-' );
+	if ( '' !== $auto && $auto !== $slug ) {
+		gk_add( 'VERIFY', 'B1 slug from name', "WordPress.org derives the slug from the display name, which gives '$auto', not the folder slug '$slug'. To get '$slug', state it in the Additional Information field when you submit, then check the confirmation email.", '', 0 );
+	}
+
+	// The display name must be the same in the readme and the header.
+	if ( null !== $readme && preg_match( '/^\s*===\s*(.+?)\s*===/m', $readme, $rt ) && 0 !== stripos( trim( $rt[1] ), trim( $pname ) ) ) {
+		gk_add( 'WARN', 'F name mismatch', "The readme title '{$rt[1]}' does not start with the header Plugin Name '$pname'. A tagline after the name is fine (\"ShieldXen – Malware Scanner\" was approved), but change both when you rename.", 'readme.txt', 0 );
 	}
 }
 
