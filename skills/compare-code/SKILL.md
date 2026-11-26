@@ -1,7 +1,7 @@
 ---
 name: compare-code
 description: Compare current branch with its base branch (master/main) for a WordPress plugin, review only the changed code against WordPress Coding Standards (WPCS), PSR-4, PSR-12, security, Gutenberg/JS, REST, performance and upgrade-path rules, verify every finding, give a definitive release decision, and generate a readme.txt-style changelog. Use when the user asks to "compare with master", "compare code", "release review of this branch", "is this branch release ready", or wants a branch review plus changelog.
-version: 1.11.0
+version: 1.12.0
 ---
 
 # Compare Code with Base Branch
@@ -218,6 +218,7 @@ Rules:
   - Guideline and directory codes (e.g. `library_core_files`, `OffloadedContent`, `plugin_header_no_license`, `missing_direct_file_access_protection`, `TextDomainMismatch`, `badly_named_files`, readme/header errors) ⇒ **WARNING**: WordPress.org review can reject or pend the plugin for them.
   - Group all non-security Plugin Check errors into **one** finding with a per-code list; each security code gets its own finding.
   - A false positive (e.g. a file the release zip excludes) is dropped from findings but still counted in the table, with the reason.
+- **Release checklist:** if Plugin Check reports any error that is not a false positive, put **one** checklist item for all of them in the Release Decision (Section 5) with a summary of the errors — introduced and pre-existing alike. Any such error means the status cannot be RELEASE READY.
 
 Report the result in the **Plugin Check** table (Section 4.1).
 
@@ -439,12 +440,23 @@ Same issue in several files = **one** finding listing all locations.
 **Should fix before release:** - [ ] W1 …
 **Can defer:** - [ ] I1 …
 
+**Plugin Check errors** (only when Plugin Check reported errors that are not false positives):
+- [ ] Fix all N Plugin Check errors (findings W4, C2) — summary:
+  - `WordPress.WP.I18n.TextDomainMismatch` ×140 — Expected 'slug' but got 'x' — `admin/inc/config.php:25`, … +135 more — pre-existing
+  - `missing_direct_file_access_protection` ×3 — PHP file allows direct access — `inc/foo.php:1`, … — introduced
+
 ### Rationale
 [2–4 sentences: security posture, user impact, upgrade safety, compliance.]
 ```
 
+Plugin Check checklist rules:
+- **One** checkbox covers every Plugin Check error, with one summary line per error code: code, count, short message, up to 3 `file:line` locations plus "+N more", introduced / pre-existing. Do not split them across several checkboxes, and do not repeat the findings it references as separate checkboxes in the Must / Should lists.
+- Place it in its own **Plugin Check errors** block, right after the three lists. A Critical security code inside it is still marked 🔴 on its summary line and still forces DO NOT RELEASE.
+- No errors (or only false positives) ⇒ write "Plugin Check: 0 errors ✅". Not run ⇒ write "Plugin Check: not run — <reason>" so the gap is visible in the checklist.
+- Warnings never appear in this block (count only, in Section 4.1).
+
 **Criteria:**
-- **RELEASE READY:** no Critical, Warnings are minor/cosmetic
+- **RELEASE READY:** no Critical, Warnings are minor/cosmetic, and 0 Plugin Check errors (false positives excluded)
 - **RELEASE WITH CONDITIONS:** no Critical, but Warnings that should be fixed first (list them)
 - **DO NOT RELEASE:** any Critical (security, data loss, fatal, broken existing content, guideline violation)
 
