@@ -1,14 +1,14 @@
 ---
 name: pro-release
-description: Release readiness and release for a Pro (commercial, non-WordPress.org) WordPress plugin, with the rules this user works by. A developer hands over a work branch; the skill runs compare-code until it says RELEASE READY (telling the user what to fix and re-running after each fix), tests the changed features (AI in the browser plus a manual checklist), waits for the user's manual OK, checks develop and master/main for merge conflicts, writes the changelog, merges branch → develop → master/main, builds a build-files-only zip (no source, no package.json/composer.json), verifies the zip works on its own, tags and publishes a GitHub release with the zip attached, and writes the hand-off message with the release link for the manager. Use when the user says "pro release", "review the developer's branch", "release readiness for pro", "test and release the pro plugin", "tag and publish the release", "send the zip to sir", "zip with changelog link", or names a Pro plugin branch to release.
-version: 1.1.0
+description: Release readiness and release for a Pro (commercial, non-WordPress.org) WordPress plugin, with the rules this user works by. A developer hands over a work branch; the skill runs compare-code until it says RELEASE READY (telling the user what to fix and re-running after each fix), tests the changed features (AI in the browser plus a manual checklist), waits for the user's manual OK, makes sure the branch is not behind master/main (else asks the developer to merge master/main first), checks develop and master/main for merge conflicts, writes the changelog, merges branch → develop → master/main, builds a build-files-only zip (no source, no package.json/composer.json), verifies the zip works on its own, tags and publishes a GitHub release with the zip attached, and writes the hand-off message with the release link for the manager. Use when the user says "pro release", "review the developer's branch", "release readiness for pro", "test and release the pro plugin", "tag and publish the release", "send the zip to sir", "zip with changelog link", or names a Pro plugin branch to release.
+version: 1.2.0
 ---
 
 # Pro Plugin Release
 
 Run the steps in this order and stop at the user's checkpoints:
 
-**0 Intake → 1 Review gate (compare-code until RELEASE READY) → 2 Test → 2b User approval → 3 Changelog → 4 Conflict check + merge → 5 Build zip → 6 Verify zip → 7 Tag + GitHub release → 8 Hand-off → 9 Report**
+**0 Intake → 1 Review gate (compare-code until RELEASE READY) → 2 Test → 2b User approval → 3 Changelog → 4 Behind check + conflict check + merge → 5 Build zip → 6 Verify zip → 7 Tag + GitHub release → 8 Hand-off → 9 Report**
 
 Two gates stop the flow: **compare-code must say RELEASE READY** (step 1), and **the user must give a manual OK** (step 2b). Never merge before both.
 
@@ -31,6 +31,7 @@ The plugin's own `CLAUDE.md` wins over this file where they differ (branch names
 - Last release: `git tag | sort -V | tail -1` and `gh release list --repo <org/repo> -L 3`.
 - Scope: `git log --oneline <last-tag>..<branch>` and `git diff --stat origin/develop...<branch>`. Note what the branch claims to do (new feature, fix, improvement).
 - Next version: from the user, else propose one (patch for fixes, minor for features) and confirm.
+- Early heads-up: run the "behind" check from step 4 now too. If the branch is already behind `master`/`main`, tell the user at once so the developer can update it before the review, instead of after.
 
 ## 1. Review gate: compare-code until RELEASE READY
 
@@ -93,7 +94,20 @@ Write it to a notes file in the scratchpad for step 7. If the plugin keeps a cha
 
 Only after step 2b approval.
 
-**First check both merges for conflicts without touching any branch:**
+**First: the developer branch must not be behind `master`/`main`.**
+
+```bash
+git fetch origin
+git rev-list --count origin/<branch>..origin/master    # or origin/main; must be 0
+git log --oneline origin/<branch>..origin/master        # the commits it is missing
+git rev-list --count origin/<branch>..origin/develop   # info: commits on develop it lacks
+```
+
+- **Behind `master`/`main` (count > 0) → stop. Do not merge.** Tell the user which commits the branch is missing, and ask the developer to merge `master`/`main` into their branch (`git checkout <branch> && git merge origin/master`, resolve, push). Do not do this merge yourself unless the user asks.
+- After the developer updates the branch: `git pull` it, confirm the count is 0, then **re-run `compare-code` (step 1)** because the code changed, re-test anything the new commits touch (step 2), and get the user's OK again (step 2b) if the update brought code changes.
+- Behind `develop` only: report it; the conflict check below decides whether it is a problem.
+
+**Then check both merges for conflicts without touching any branch:**
 
 ```bash
 git fetch origin
