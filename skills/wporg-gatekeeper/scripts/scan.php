@@ -3,6 +3,10 @@
  * wporg-gatekeeper: static pre-submission scan for WordPress.org plugin review rules.
  *
  * Usage: php scan.php <plugin-dir> [--prefix=abcd[,efgh]] [--wp=7.1] [--max=40]
+ *
+ * Also flags the guideline patterns the automated pre-review emails about:
+ * non-GPL / unknown licenses and obfuscation (G1, G2, G4) and locked or
+ * restricted functionality (G5, G6, G9). See rules.md A5.
  *   --prefix  Prefixes the plugin is meant to use. If omitted, the dominant prefix is
  *             inferred the way the review team's tool does ("This plugin is using the
  *             prefix X for N element(s)"). The slug is always accepted as a prefix.
@@ -1060,6 +1064,209 @@ if ( null === $readme ) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Guideline patterns: GPL (G1/G2/G4) and locked functionality (G5/G9) */
+/* The automated pre-review flags these with "Have you read the        */
+/* guidelines and this plugin complies with them?" (A5, Filtrova).     */
+/* ------------------------------------------------------------------ */
+
+/** Best-effort license id from a file header or license text. '' = none found. */
+function gk_license_id( $txt ) {
+	$ids = array(
+		'AGPL'              => '/\bAGPL|GNU Affero/i',
+		'LGPL'              => '/\bLGPL|Lesser General Public/i',
+		'GPL-3.0'           => '/\bGPL[- ]?v?3|GNU General Public License,? (?:version|v) ?3/i',
+		'GPL-2.0+'          => '/\bGPL[- ]?v?2(?:\.0)?(?:\+|-or-later| or later)|version 2 of the License, or\s+\(at your option\) any later/i',
+		'GPL-2.0'           => '/\bGPL[- ]?v?2|GNU General Public License,? (?:version|v) ?2/i',
+		'GPL'               => '/\bGPL\b|GNU General Public License/i',
+		'MIT'               => '/\bMIT\b|Permission is hereby granted, free of charge/i',
+		'BSD'               => '/\bBSD\b|Redistribution and use in source and binary forms/i',
+		'Apache-2.0'        => '/Apache License|Apache-2\.0/i',
+		'MPL-2.0'           => '/Mozilla Public License|\bMPL-2\.0/i',
+		'ISC'               => '/\bISC\b/',
+		'OFL'               => '/SIL Open Font License|\bOFL\b/i',
+		'CC0/Public domain' => '/\bCC0\b|public domain|\bUnlicense\b|\bWTFPL\b/i',
+	);
+	foreach ( $ids as $id => $re ) {
+		if ( preg_match( $re, $txt ) ) {
+			return $id;
+		}
+	}
+	return '';
+}
+
+$plugin_lic  = isset( $H['License'] ) ? gk_lic( $H['License'] ) : '';
+$gpl2_only   = (bool) preg_match( '/gpl2(?!\+)/', $plugin_lic );
+$LICINV      = array(); // label => license.
+$text_ext    = array( 'php', 'js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx', 'css', 'scss', 'txt', 'md', 'json', 'html', 'htm', 'xml' );
+$third_party = '#(^|/)(vendor|vendor_prefixed|vendor-prefixed|lib|libs|library|libraries|third[-_]party|external|bower_components)/#i';
+
+/* Composer packages: the license is in vendor/composer/installed.json. */
+if ( isset( $files['vendor/composer/installed.json'] ) ) {
+	$ij   = json_decode( (string) file_get_contents( $files['vendor/composer/installed.json'] ), true );
+	$pkgs = isset( $ij['packages'] ) ? $ij['packages'] : ( is_array( $ij ) ? $ij : array() );
+	foreach ( $pkgs as $p ) {
+		if ( empty( $p['name'] ) ) {
+			continue;
+		}
+		$pl                               = empty( $p['license'] ) ? '' : implode( ' OR ', (array) $p['license'] );
+		$LICINV[ 'composer: ' . $p['name'] ] = '' === $pl ? '(none declared)' : $pl;
+		if ( '' === $pl || preg_match( '/proprietary/i', $pl ) ) {
+			gk_add( 'BLOCKER', 'G1 non-GPL license', "Composer package {$p['name']} declares license '" . ( '' === $pl ? 'none' : $pl ) . "'. Every bundled package must be GPL-compatible.", 'vendor/composer/installed.json', 0 );
+		} elseif ( $gpl2_only && preg_match( '/GPL-3|Apache-2|AGPL|LGPL-3/i', $pl ) && ! preg_match( '/MIT|BSD|GPL-2\.0-or-later|GPL-2\.0\+/i', $pl ) ) {
+			gk_add( 'WARN', 'G1 GPLv2-only conflict', "Composer package {$p['name']} is $pl, which is not compatible with the plugin's GPLv2-only license. Change the plugin license to 'GPLv2 or later' (header and readme).", 'vendor/composer/installed.json', 0 );
+		}
+	}
+}
+
+$NONGPL = array(
+	array( 'BLOCKER', '/\bCC[- ]BY[- ](?:NC|ND)\b|Creative Commons[^\n]{0,40}(?:Non-?Commercial|No-?Deriv)|\bNon-?Commercial (?:use|purposes|license)/i', 'Non-commercial / no-derivatives (Creative Commons NC/ND) license. Not GPL-compatible: users must be free to sell and modify.' ),
+	array( 'BLOCKER', '/\bEnvato\b|\bCodeCanyon\b|\bThemeForest\b|\b(?:Regular|Extended) License\b/i', 'Envato / CodeCanyon item. Marketplace licenses are not GPL-compatible for bundled code.' ),
+	array( 'BLOCKER', '/proprietary (?:and confidential|license|software of|code of)|this (?:software|file|code|library) is proprietary|\bLicense:\s*proprietary/i', 'Proprietary license.' ),
+	array( 'BLOCKER', '/Business Source License|\bBUSL-1|Server Side Public License|\bSSPL\b|Elastic License|Commons Clause/i', 'Source-available license (BUSL / SSPL / Elastic / Commons Clause). Not GPL-compatible.' ),
+	array( 'BLOCKER', '/shall be used for Good,? not Evil/i', 'JSON License ("Good, not Evil"). Not GPL-compatible. Replace the library (e.g. with core JSON functions).' ),
+	array( 'BLOCKER', '/may not (?:be )?(?:re)?distribut|do not (?:re)?distribute|not (?:be )?(?:re)?distributed without|redistribution (?:is )?(?:strictly )?prohibited|unauthori[sz]ed (?:copying|use|distribution|redistribution)|licensed (?:for use )?only (?:to|on|for) (?:one|a single|the purchaser)/i', 'Redistribution / modification is restricted. GPL freedoms 2 and 3 (redistribute, modify) must apply to every file.' ),
+	array( 'BLOCKER', '/Font ?Awesome Pro|fontawesome-pro|@fortawesome\/pro-|\bfa-(?:thin|duotone|sharp)\b/i', 'Font Awesome Pro is a commercial license. Use Font Awesome Free or Dashicons.' ),
+	array( 'VERIFY', '/GreenSock|\bGSAP\b|Highcharts|amCharts|Slider Revolution|LayerSlider|Isotope PACKAGED|Metafizzy commercial|\bFlickity\b|fancyapps|Fancybox v?[45]\b/i', 'Library with a dual or non-GPL license (GSAP standard license, Highcharts, amCharts, Revolution/LayerSlider, Metafizzy commercial, Fancybox 4+). Confirm the exact license allows GPL redistribution, or replace it.' ),
+);
+
+foreach ( $files as $rel => $abs ) {
+	$first = explode( '/', $rel )[0];
+	if ( false !== strpos( $rel, '/' ) && in_array( $first, array( 'tests', 'test', '.github', '.wordpress-org', '.claude', 'node_modules', '.git' ), true ) ) {
+		continue;
+	}
+	$e       = gk_ext( $rel );
+	$base    = basename( $rel );
+	if ( false === strpos( $rel, '/' ) && 'md' === $e && ! preg_match( '/^(readme|changelog|license)\.md$/i', $base ) ) {
+		continue; // Internal docs (CLAUDE.md, AGENTS.md…) do not ship; PACKAGING flags them.
+	}
+	$is_lic  = (bool) preg_match( '/^(licen[cs]e|copying|notice)(\.|$)/i', $base );
+	if ( ! $is_lic && ! in_array( $e, $text_ext, true ) ) {
+		continue;
+	}
+	if ( filesize( $abs ) > 4 * 1024 * 1024 ) {
+		continue;
+	}
+	$src  = (string) file_get_contents( $abs );
+	$head = substr( $src, 0, 4000 );
+	$tp   = gk_is_vendor( $rel ) || preg_match( $third_party, $rel ) || preg_match( '/\.min\.(js|css)$/', $rel );
+	$lid  = gk_license_id( $head );
+
+	/* G1: non-GPL license markers. Skip the plugin's own GPL/MIT license text files. */
+	$tp_dir = gk_is_vendor( $rel ) || preg_match( $third_party, $rel );
+	foreach ( $is_lic && '' !== gk_license_id( $head ) ? array() : $NONGPL as $r ) {
+		if ( 'VERIFY' === $r[0] && ! $tp && ! $is_lic && ! preg_match( '/^\s*\/\*!|@license\b/', substr( $src, 0, 600 ) ) ) {
+			continue; // Dual-license libraries: check the library file itself, not every file that mentions it.
+		}
+		if ( preg_match( $r[1], $src, $m, PREG_OFFSET_CAPTURE ) ) {
+			$ln = gk_line_at( $src, $m[0][1] );
+			gk_add( $r[0], 'G1 non-GPL license', $r[2], $rel, $ln, substr( trim( strtok( substr( $src, $m[0][1] ), "\n" ) ), 0, 160 ) );
+		}
+	}
+	if ( preg_match( '/All rights reserved/i', $head, $m, PREG_OFFSET_CAPTURE ) && '' === gk_license_id( $head ) ) {
+		$ln = gk_line_at( $head, $m[0][1] );
+		gk_add( 'WARN', 'G1 all rights reserved', '"All rights reserved" with no open-source license in the header. Add the GPL-compatible license (or replace the file).', $rel, $ln, gk_line_text( $rel, $ln ) );
+	}
+
+	/* G1: GPLv2-only plugin bundling GPLv3 / Apache-2.0 code. */
+	$banner = (bool) preg_match( '/^\s*\/\*!|@license\b/', substr( $src, 0, 600 ) );
+	if ( ( $tp_dir || ( preg_match( '/\.min\.(js|css)$/', $rel ) && ( $banner || '' !== $lid ) ) ) && in_array( $e, array( 'js', 'css', 'php' ), true ) && ! preg_match( '#^vendor/#', $rel ) ) {
+		$LICINV[ $rel ] = '' === $lid ? '(no license header)' : $lid;
+		if ( '' === $lid ) {
+			gk_add( 'VERIFY', 'G1 unknown license', 'Third-party file with no license header. Confirm its license is GPL-compatible, keep the header, and credit it in the readme.', $rel, 1 );
+		}
+	}
+	if ( $gpl2_only && $tp && in_array( $lid, array( 'GPL-3.0', 'Apache-2.0', 'AGPL' ), true ) ) {
+		gk_add( 'WARN', 'G1 GPLv2-only conflict', "Bundled $lid code is not compatible with the plugin's GPLv2-only license. Change the plugin license to 'GPLv2 or later' (header and readme).", $rel, 1 );
+	}
+
+	/* G4: obfuscation / packed / encoded code (any file, vendor included). */
+	if ( in_array( $e, array( 'js', 'mjs', 'cjs', 'php' ), true ) ) {
+		$g4 = array(
+			'/eval\s*\(\s*function\s*\(\s*p\s*,\s*a\s*,\s*c\s*,\s*k\s*,\s*e\s*,\s*[rd]\s*\)/' => 'Dean Edwards packer output.',
+			'/\bsg_load\s*\(|<\?php\s+@Zend;|<\?php\s+\/\/[0-9a-f]{4,5}\b|requires the ionCube (?:PHP )?Loader|\bsg_get_const\s*\(/i' => 'Encoded PHP (ionCube / SourceGuardian / Zend Guard).',
+		);
+		foreach ( $g4 as $re => $what ) {
+			if ( preg_match( $re, $src, $m, PREG_OFFSET_CAPTURE ) ) {
+				gk_add( 'BLOCKER', 'G4 obfuscated code', "$what Code must be human-readable (GPL freedom 1: study the source).", $rel, gk_line_at( $src, $m[0][1] ) );
+			}
+		}
+		if ( preg_match_all( '/\b_0x[0-9a-f]{4,6}\b/i', $src ) >= 10 ) {
+			gk_add( 'BLOCKER', 'G4 obfuscated code', 'javascript-obfuscator style names (_0x1a2b…). Code must be human-readable.', $rel, 1 );
+		}
+		if ( 'php' === $e && preg_match( '/[\'"][A-Za-z0-9+\/=]{1500,}[\'"]/', $src, $m, PREG_OFFSET_CAPTURE ) ) {
+			gk_add( 'VERIFY', 'G4 encoded blob', 'Very long base64-like string in PHP. Reviewers treat encoded payloads as obfuscation unless it is clearly data (an image or font).', $rel, gk_line_at( $src, $m[0][1] ) );
+		}
+		if ( 'php' !== $e && ! gk_is_vendor( $rel ) && ! preg_match( '/\.min\.(js|css)$/', $rel ) && ! preg_match( '#(^|/)(build|dist)/#', $rel ) ) {
+			$longest = max( array_map( 'strlen', explode( "\n", $src ) ) );
+			if ( $longest > 3000 ) {
+				gk_add( 'VERIFY', 'G4 minified source', "Line of $longest characters in a file not named .min. If this is minified/compiled, ship the readable source (or link the public repo) and document the build in the readme.", $rel, 1 );
+			}
+		}
+	}
+}
+
+/* G5 / G9: locked or restricted functionality. Own code only (not vendor). */
+$LOCK_RULES = array(
+	array( 'BLOCKER', 'G5 premium code shipped', '/\b\w*__premium_only\b|[\'"]is_premium[\'"]\s*=>\s*true|[\'"]is_premium_only[\'"]\s*=>\s*true/', 'Freemius premium-only code or is_premium => true is in the free build. Premium code must not be in the WordPress.org copy (Freemius strips __premium_only blocks only when you deploy the free version).' ),
+	array( 'WARN', 'G5 locked feature marker', '/\b(?:pro[_-]?only|only[_-]?pro|pro[_-]feature|pro[_-]locked|locked[_-](?:pro|feature)|premium[_-](?:only|feature|locked)|is[_-]pro[_-](?:feature|option|field|module|block)|requires?[_-]pro)\b|\(\s*(?:pro|premium)\s*\)|\[\s*(?:pro|premium)\s*\]|>\s*(?:pro|premium)\s*<\//i', 'Pro-only / locked feature marker. The free plugin must not show features that exist in the UI but are disabled until you pay (G5 trialware, G9 implying users must pay for included features). Remove the locked controls; keep upsells to a separate, dismissible notice or menu (G11).' ),
+	array( 'VERIFY', 'G5 upsell text', '/upgrade to (?:the )?(?:pro|premium)|(?:available|only|included) in (?:the )?(?:pro|premium)|\b(?:get|go|buy) (?:the )?pro\b|\bpro (?:version|features?|only)\b|premium (?:version|features?)|unlock (?:this|all|more|the|pro|premium|powerful)/i', 'Upsell wording. Upsells are allowed (G11), but not next to a locked or disabled control, not as a teaser for a feature in this plugin, and not as a nag on every admin screen.' ),
+	array( 'WARN', 'G5 trial or quota', '/\btrial (?:period|expired|ends?|days?|version)\b|\bdays? (?:left|remaining)\b|\bfree (?:version|plan)\b[^\n]{0,40}\b(?:limited|limits?|only allows?|allows only|up to \d+)|\blimit (?:reached|exceeded)|\bupgrade to (?:add|create|use|unlock) more\b/i', 'Trial, expiry or usage quota. G5 forbids features that stop working after a trial or quota, and limits that push users to pay.' ),
+	array( 'WARN', 'G5/G6 license check', '/(?:activate|deactivate|check|validate|verify)_licen[cs]e|licen[cs]e_(?:status|key|valid|active|expir\w*)|is_licen[cs]e_(?:valid|active)|edd_action|am-software-api|woo_sl_action|\bpurchase[_-]code\b/i', 'License-key handling in the free plugin. A service that only validates a license is not a valid SaaS (G6), and features gated by a key are trialware (G5). Move it to the Pro add-on.' ),
+);
+$has_js_src = false;
+foreach ( $js_files as $rel => $abs ) {
+	if ( preg_match( '/\.(jsx|tsx?)$/', $rel ) ) {
+		$has_js_src = true;
+		break;
+	}
+}
+foreach ( $php_files + $js_files + $css_files as $rel => $abs ) {
+	if ( preg_match( '/\.min\.(js|css)$/', $rel ) && isset( $files[ preg_replace( '/\.min\.(js|css)$/', '.$1', $rel ) ] ) ) {
+		continue;
+	}
+	$first = explode( '/', $rel )[0];
+	if ( in_array( $first, array( 'tests', 'test', 'languages', 'lang', 'i18n' ), true ) || preg_match( '/\.l10n\.php$/', $rel ) ) {
+		continue; // Translations repeat the source strings.
+	}
+	$hay = isset( $TOK[ $rel ] ) ? gk_code_only( $TOK[ $rel ] ) : (string) file_get_contents( $abs );
+	if ( $has_js_src && ! isset( $TOK[ $rel ] ) && max( array_map( 'strlen', explode( "\n", $hay ) ) ) > 3000 ) {
+		continue; // Built bundle: its .jsx/.ts source is scanned instead.
+	}
+	foreach ( $LOCK_RULES as $r ) {
+		if ( ! preg_match_all( $r[2], $hay, $mm, PREG_OFFSET_CAPTURE ) ) {
+			continue;
+		}
+		$done = array();
+		foreach ( $mm[0] as $hit ) {
+			$line = gk_line_at( $hay, $hit[1] );
+			if ( isset( $done[ $line ] ) ) {
+				continue;
+			}
+			$done[ $line ] = true;
+			$sev  = $r[0];
+			$msg  = $r[3];
+			$ctx  = substr( $hay, max( 0, $hit[1] - 300 ), 600 );
+			if ( 'G5 trial or quota' === $r[1] && ! preg_match( '/upgrade|\bpro\b|premium|purchase|\bbuy\b|\bpay|licen[cs]e/i', $ctx ) ) {
+				continue; // A rate or API limit, not a paywall.
+			}
+			if ( 'BLOCKER' !== $sev && preg_match( '/\bdisabled\b|readonly|aria-disabled|pointer-events\s*:\s*none|cursor\s*:\s*not-allowed/i', $ctx ) ) {
+				$sev = 'BLOCKER';
+				$msg = 'Disabled control next to a Pro / locked marker: a feature shown in the free plugin that only works after paying. This is what the pre-review tool flags as "restrict or lock functionality" (G1, G5, G9). Remove the control from the free plugin.';
+			}
+			gk_add( $sev, $r[1], $msg, $rel, $line, gk_line_text( $rel, $line ) );
+		}
+	}
+}
+if ( null !== $readme ) {
+	if ( preg_match( '/\bfree version\b[^\n]{0,60}\b(?:limited|only allows?|up to \d+)|\brequires? (?:a |the )?(?:license|licence|pro|premium)(?: key| version)? to (?:use|work|unlock)|\(\s*pro\s*\)|\[\s*pro\s*\]|\bpro only\b/i', $readme, $m, PREG_OFFSET_CAPTURE ) ) {
+		gk_add( 'WARN', 'G9 readme paid features', 'The readme marks features as Pro-only or says the free version is limited. List only what this plugin does; describe the Pro add-on separately, without implying included features need payment.', 'readme.txt', gk_line_at( $readme, $m[0][1] ), substr( trim( strtok( substr( $readme, $m[0][1] ), "\n" ) ), 0, 160 ) );
+	}
+	if ( $LICINV && ! preg_match( '/^==\s*(?:Credits|Third[- ]party|Libraries|Copyright|Licen[cs]es?)\b/mi', $readme ) && ! preg_match( '/\b(?:MIT|BSD|Apache|ISC|OFL|MPL)\b/', $readme ) ) {
+		gk_add( 'WARN', 'G1 credits', 'Third-party files ship, but readme.txt names no library or its license. Add a credits section: library, version, license, link.', 'readme.txt', 0 );
+	}
+}
+
+/* ------------------------------------------------------------------ */
 /* Packaging (E)                                                       */
 /* ------------------------------------------------------------------ */
 
@@ -1163,6 +1370,21 @@ if ( $dynamic ) {
 		echo '- ... and ' . ( count( $dynamic ) - $max ) . " more\n";
 	}
 	echo "\n</details>\n\n";
+}
+
+echo "## License inventory (G1/G2)\n\n";
+echo 'Plugin license: ' . ( empty( $H['License'] ) ? '(missing)' : $H['License'] ) . ( $gpl2_only ? ' (GPLv2 only: GPLv3 / Apache-2.0 code is not compatible)' : '' ) . "\n\n";
+if ( $LICINV ) {
+	ksort( $LICINV );
+	foreach ( array_slice( $LICINV, 0, $max * 2, true ) as $what => $lic ) {
+		echo "- `$what`: $lic\n";
+	}
+	if ( count( $LICINV ) > $max * 2 ) {
+		echo '- ... and ' . ( count( $LICINV ) - $max * 2 ) . " more\n";
+	}
+	echo "\nUse this list for the readme credits and for the reply to a pre-review email.\n\n";
+} else {
+	echo "No third-party libraries detected (vendor/, lib/, libs/, third-party/ folders).\n\n";
 }
 
 foreach ( array( 'BLOCKER', 'WARN', 'VERIFY', 'PACKAGING' ) as $sev ) {

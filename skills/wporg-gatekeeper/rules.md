@@ -1,11 +1,12 @@
 # WordPress.org Plugin Submission Rules: Pre-Submit Checklist
 
-Compiled 2026-11-22. Sources:
+Compiled 2026-11-22, updated 2026-11-26. Sources:
 
-- **[EMAIL]**: every message from `plugins@wordpress.org` in the infinitytechcare inbox (8 threads, read one by one):
+- **[EMAIL]**: every message from `plugins@wordpress.org` in the infinitytechcare and bayejid00 inboxes, read one by one:
   - *Profit Margin Calculator for WooCommerce*: submitted 11 Dec 2025, reviewed 17 Dec 2025 (Review ID `F1 profit-margin-calculator/infinitytechcare/17Dec25/T1`), approved 24 Dec 2025.
   - *ShieldXen*: submitted 9 Nov 2026, reviewed 13 Nov 2026 (Review ID `F1 shieldxen/infinitytechcare/13Nov26/T3`), approved 16 Nov 2026.
-  - Submission confirmations, approval/SVN emails, and the "WordPress 7.0 / 7.1 is imminent" emails.
+  - *Filtrova – Filterable Post Show* (bayejid00): submitted 25 Nov 2026, automated pre-review pended it 26 Nov 2026 (Review ID `AUTOPREREVIEW filtrova-filterable-post-show/bayejid00/26Nov26/T1`). See A5.
+  - Submission confirmations, approval/SVN emails, and the "WordPress 7.0 / 7.1 / 7.2 is imminent" emails.
 - **[COMMON]**: Plugin Review Team "Common issues" page, https://developer.wordpress.org/plugins/wordpress-org/common-issues/ (last modified 20 Mar 2026). The team builds it from excerpts of its review emails.
 - **[G#n]**: Detailed Plugin Guidelines, https://developer.wordpress.org/plugins/wordpress-org/detailed-plugin-guidelines/ (last modified 11 Mar 2026).
 - **[BLOCK]**: Block-Specific Plugin Guidelines (applies only to single-block plugins submitted to the Block Directory).
@@ -16,13 +17,14 @@ When an email is stricter than the handbook, follow the email. Reviewers judge s
 
 ## Part A. What the reviewers actually flagged on your plugins (check these first)
 
-Both plugins were approved after **exactly one** fix round. That happened because every issue was fixed, similar code was searched for and fixed too, and the reply was short. Do the same again.
+Profit Margin and ShieldXen were approved after **exactly one** fix round. That happened because every issue was fixed, similar code was searched for and fixed too, and the reply was short. Do the same again.
 
 | # | Plugin | Issue title (as emailed) | Exact code flagged | What fixed it |
 |---|---|---|---|---|
 | A1 | Profit Margin Calculator | **Generic function/class/define/namespace/option names** | `includes/class-pmcfw-admin.php:486`: `add_submenu_page('woocommerce', …, 'manage_options', 'pmc-settings', …)`. The reviewer tool reported *"This plugin is using the prefix "pmcfw" for 11 element(s)"* and *"Detected name: pmc-settings"*. | One prefix everywhere, including the **admin menu/page slug**. |
 | A2 | ShieldXen | **Writing data to disallowed or incorrect locations** | `src/Checks/Hardening/PhpInUploads.php:55`: `file_put_contents($file, self::probe(...))` wrote an executable PHP probe into uploads. It was rejected *"even though it is a temporary opt-in probe"*. | Removed the probe and its setting. The only remaining write is a `wp_tempnam()` temp zip that is deleted right after use, and that was **accepted**. |
 | A3 | ShieldXen | **Unclosed ob_start()** | `src/Admin/Admin.php:83`: `ob_start(static function ($html) use ($nonce) {… preg_replace('/<script…/', …)})`. The buffer was never closed for the rest of the admin request. | Removed output buffering. A static Content-Security-Policy header is sent instead. |
+| A5 | Filtrova – Filterable Post Show | **Have you read the guidelines and this plugin complies with them?** (automated pre-review, no file:line given) | The tool "detected patterns" for two guidelines: *"Any included code must be GPL-compatible"* (G1 & G4: the four freedoms, including studying the **source**) and *"Plugins must not restrict or lock functionality"* (G1, G5 & G9, SaaS clarified in G6). The scanner had no check for either, so it passed. | Pending (26 Nov 2026). Clear every `G1`/`G4`/`G5`/`G9` scan item (A5), then reply in the thread. Record here what fixed it. |
 
 ### A1. Prefix rules, in detail [EMAIL] [COMMON]
 
@@ -68,6 +70,31 @@ The first review is deliberately basic. After you fix those issues, a **full in-
 - [ ] **Nonces**: on every form, AJAX handler, `admin-post` handler and state-changing link, together with a **capability check** (`current_user_can()`). Sanitize the nonce: `wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['profmaca_nonce'] ) ), 'profmaca_action' )`.
 - [ ] **Determine plugin and content directories correctly**: use `plugin_dir_path( __FILE__ )`, `plugin_dir_url( __FILE__ )`, `plugins_url()`, `plugin_basename()`, `wp_upload_dir()`, `content_url()`, `admin_url()`, `rest_url()`. Never hard-code `wp-content`, `wp-content/plugins/<slug>`, or `ABSPATH . 'wp-…'`, and never `require` `wp-load.php` or `wp-config.php`.
 
+### A5. Automated pre-review: GPL and locked functionality [EMAIL]
+
+Since Nov 2026 the first email can come from an **automated pre-review** (`Review ID: AUTOPREREVIEW …`), written by "humans, algorithms, and AI". Items the AI wrote carry an emoji, and the email says those are "quite accurate". It names **patterns**, not lines, so search the whole plugin yourself. The scanner's `G1`, `G4`, `G5`, `G6` and `G9` rules and its **License inventory** mimic it.
+
+**GPL-compatible code (G1, G2, G4).** Every file that ships (PHP, JS, CSS, images, fonts, JSON, vendor/) must give the user the four freedoms: run, **study and change the source**, redistribute, distribute changes.
+- [ ] Make a license inventory: every bundled library, its version, its license and where it came from. Put it in a readme credits section (library, version, license, link). Keep each library's license header in the unminified file.
+- [ ] GPL-compatible: GPLv2/GPLv2+, LGPL, MIT, BSD, ISC, MPL-2.0, Apache-2.0 and GPLv3 (the last two only if the plugin is **GPLv2 or later**), OFL for fonts, CC0 / public domain, CC-BY 4.0 for images.
+- [ ] **Not** compatible, replace them: Creative Commons NC or ND, Envato / CodeCanyon / ThemeForest items (Regular or Extended License), "proprietary", "All rights reserved" with no open license, "do not redistribute", BUSL / SSPL / Elastic / Commons Clause, the JSON License ("Good, not Evil"), **Font Awesome Pro**, Highcharts and amCharts (non-free), Slider Revolution / LayerSlider.
+- [ ] Dual-licensed libraries: check the exact version. **Fancybox 4+/5** (fancyapps) is GPLv3 or commercial, so the plugin must be GPLv2 **or later**. Isotope, Flickity and Packery (Metafizzy) are GPLv3 or commercial. GSAP: read its current license.
+- [ ] Plugin license `GPLv2` (no "or later") plus bundled GPLv3 or Apache-2.0 code is a conflict. Use `GPLv2 or later` in the header **and** the readme.
+- [ ] No obfuscated, packed or encoded code: packer `eval(function(p,a,c,k,e,d)`, `_0x…` names, ionCube / SourceGuardian / Zend Guard, large encoded blobs.
+- [ ] Minified or compiled files need their human-readable source: ship it, or link the public repo in the readme, and document the build (npm scripts, `@wordpress/scripts`, composer). This includes bundles not named `.min` (`build/index.js`, `assets/admin/index.js`).
+
+**Do not restrict or lock functionality (G1, G5, G9; G6 for SaaS).**
+- [ ] The free plugin must not show a feature and then block it until the user pays. This is the pattern the tool looks for:
+  - settings fields, select options, toggles, buttons or blocks marked `pro_only` / `only_pro` / `pro-feature` / `(Pro)` that are **disabled**, read-only, greyed out (`pointer-events: none`) or open an "Upgrade" modal instead of working
+  - a feature that works until a limit ("3 carousels in the free version", "Limit reached, upgrade") or a trial ("trial ended", "days left")
+  - a license-key check in the free plugin (`activate_license`, `license_key`, `edd_action`, purchase codes) that turns features on. A service that only validates a license is not SaaS (G6).
+  - Freemius premium code in the free build: `*__premium_only()` functions or `'is_premium' => true`
+- [ ] Allowed instead (G11): describe the Pro add-on in **one** settings page, dismissible notice or menu item, **without** showing its controls inside the free settings. The Pro add-on is a separate plugin, hosted off WordPress.org, and adds its own fields when active.
+- [ ] Readme (G9): describe what *this* plugin does. Don't mark list items "(Pro)" in the feature list, and don't say the free version is "limited". A separate `== Pro version ==` paragraph is fine.
+- [ ] Older approved plugins (e.g. logo-carousel-free) still have locked Pro fields. They are grandfathered, **not** a template for a new submission.
+
+**Reply.** The email asks you to reply in the same thread even if you decide nothing needed changing; that is how the plugin goes back into the queue. If nothing is changed within three months, the submission is rejected. Template in Part H.
+
 ---
 
 ## Part B. Process rules from the review emails
@@ -81,6 +108,7 @@ The first review is deliberately basic. After you fix those issues, a **full in-
 - [ ] The plugin is **complete**. You can't "reserve" a name [G#16].
 - [ ] **Slug/permalink**: set it on the submission page. Read the confirmation email, because it states the slug that was assigned.
   - Profit Margin was auto-assigned `profit-margin-calculator-for-woocommerce` and needed a change request to get `profit-margin-calculator`.
+  - The slug is built from the **whole display name**, tagline included: "Filtrova – Filterable Post Show" became `filtrova-filterable-post-show`. If you want `filtrova`, set it on the submission page before the review, or state it in the reply.
   - **The slug can't be changed after approval.**
 - [ ] Contact email:
   - it must keep working, with **no autoresponder** and no routing into a support/helpdesk system [G Developer Expectations]
@@ -99,7 +127,8 @@ The first review is deliberately basic. After you fix those issues, a **full in-
 - [ ] To change the slug, **state the exact desired permalink in the reply body**. Changing the display name does not change the slug.
 - [ ] Make real progress each round. If only a few issues are fixed, or the update fatals on activation, the plugin **may be rejected and never re-reviewed**.
 - [ ] Don't ask for a status update unless you have waited **a month or more**. If you replied, you are in the queue.
-- [ ] If the corrections are not done within **90 days**, the submission is rejected.
+- [ ] If the corrections are not done within **90 days** (three months), the submission is rejected.
+- [ ] An automated pre-review (A5) that ends with "if you think everything is fine, do not worry" still needs a reply in the thread. Without one, the plugin is not put back in a reviewer's queue.
 
 ### B3. The checklist reviewers ask you to confirm before replying [EMAIL]
 - [ ] I fixed all issues, based on the feedback and my own review, knowing that not every case was listed. I used Plugin Check, PHPCS + WPCS and similar tools.
@@ -120,7 +149,7 @@ The first review is deliberately basic. After you fix those issues, a **full in-
   - The trunk readme always reflects the current version.
 - [ ] Banners, icons and screenshots go in the SVN **`/assets`** folder, not inside the plugin.
 - [ ] Search and your profile can take up to **72 h** to update.
-- [ ] Keep **"Tested up to"** current. The plugin page warns when the plugin isn't marked compatible with one of the **last three majors**. Current: **7.1**, released 19 Aug 2026.
+- [ ] Keep **"Tested up to"** current. The plugin page warns when the plugin isn't marked compatible with one of the **last three majors**. Current: **7.1**, released 19 Aug 2026. **7.2 is scheduled for 8 Dec 2026**: from then on, use 7.2 (pass `--wp=7.2` to the scanner and change its default).
 - [ ] WordPress.org runs **Plugin Check on plugin updates** and emails you about issues, so run it before every SVN release.
 - [ ] Ongoing compliance is required, and violations can mean permanent removal:
   - GPL code only
@@ -144,6 +173,16 @@ The first review is deliberately basic. After you fix those issues, a **full in-
   - SVG Icon API
   - jQuery UI 1.14.2
   - Abilities API changes
+- [ ] **WP 7.2** (scheduled 8 Dec 2026):
+  - client-side media processing in the Media Library and media modal, so check plugins that customize upload handling or rely on server-side image processing
+  - `@wordpress/components` finished moving from Emotion to SCSS Modules and deprecated several components
+  - Abilities API: declarative capability requirements, standardized input preparation, JSON serialization
+  - REST API: revision metadata responses, comment status parameters, CORS handling
+  - core admin menu and toolbar icons are inline SVGs, so check custom icon styling
+  - Interactivity API: new HTML rendering and navigation; some deprecated directive behaviours removed
+  - jQuery Migrate 3.6.0, ahead of jQuery 4, so clear its deprecation warnings
+  - `__experimentalGroup` removed from `InspectorControls`, and stylesheet locations changed
+  - PHP 8.6 support: MIME type handling, stream wrappers, image processing, deprecated functions
 
 ---
 
@@ -227,7 +266,7 @@ The first review is deliberately basic. After you fix those issues, a **full in-
 
 ## Part E. Guideline compliance [G#1–18] [COMMON]
 
-- [ ] **G1 GPL**: all code, data and images are GPLv2-or-later compatible, including third-party code.
+- [ ] **G1 GPL**: all code, data and images are GPLv2-or-later compatible, including third-party code. Compatible and incompatible licenses, and the license inventory, are in **A5**.
   - "GPLv2 or later" is recommended.
   - Declare the **same license** in the readme and in the plugin header.
 - [ ] **G2 Responsibility**: verify the license of every included file before uploading.
@@ -239,7 +278,7 @@ The first review is deliberately basic. After you fix those issues, a **full in-
   - Minified or compiled JS/CSS needs **public source**: ship `src/` in the zip, **or** link the public repo in the readme.
   - **Document the build tools** (npm, webpack, `@wordpress/scripts`, composer) in the readme.
   - Using Composer means `composer.json` must be in the zip.
-- [ ] **G5 No trialware**: nothing locked behind payment, no features disabled after a trial or quota, no sandbox-only API access.
+- [ ] **G5 No trialware**: nothing locked behind payment, no features disabled after a trial or quota, no sandbox-only API access. Disabled "Pro" fields in the free settings count as locked features (A5).
   - Premium code belongs in a separate add-on hosted **off** WordPress.org.
   - Upsells are OK if they follow G11.
 - [ ] **G6 SaaS is OK** if the service provides functionality of substance and is documented in the readme, ideally with a ToS link.
@@ -361,6 +400,22 @@ Thanks for the review. I've uploaded version X.Y.Z.
 I also searched the rest of the code for similar cases and fixed them. Tested on a clean install with WP_DEBUG on, and Plugin Check reports no errors.
 
 [Only if needed: Please change the permalink to: <desired-slug>]
+
+Thanks,
+<Name>
+```
+
+**Reply to an automated pre-review (A5).** Short. Name what you checked, give the facts a reviewer would otherwise have to dig for, and stop:
+
+```
+Hi,
+
+Thanks for the review. I've uploaded version X.Y.Z.
+
+- GPL: all included code is GPL-compatible. Bundled libraries: <Library> <version> (<license>), <Library> <version> (<license>). They are credited in the readme. Minified files ship with their source [or: source and build steps are in <public repo URL>].
+- Locked functionality: no feature is restricted. [If you removed something: I removed the disabled Pro options from the settings.] The Pro version is a separate plugin that is not hosted on WordPress.org.
+
+Tested on a clean install with WP_DEBUG on, and Plugin Check reports no errors.
 
 Thanks,
 <Name>
