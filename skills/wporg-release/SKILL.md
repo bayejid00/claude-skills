@@ -1,7 +1,7 @@
 ---
 name: wporg-release
-description: Ships a WordPress.org plugin release end to end, with the rules this user works by — release review fixes, version bump, readme changelog, git branch flow (branch → develop → master/main → tag), release zip, testing the zip, the GitHub release with the zip attached, and the manual SVN deploy to trunk and tags. Also fixes WordPress.org's "Readme not updated after a major release" notice with a readme-only deploy. Use when the user says "make it ready to release", "merge develop then master", "tag X.Y.Z", "build the zip", "deploy to wp.org / SVN trunk and tag", "release as X.Y.Z", "readme not updated after a major release", or "update only the readme on wp org".
-version: 1.2.0
+description: Ships a WordPress.org plugin release end to end, with the rules this user works by — compare-code until RELEASE READY, version bump, readme changelog, git branch flow (branch → develop → master/main → tag), release zip, testing the zip, the GitHub release with the zip attached, and the manual SVN deploy to trunk and tags. Also fixes WordPress.org's "Readme not updated after a major release" notice with a readme-only deploy. Use when the user says "make it ready to release", "merge develop then master", "tag X.Y.Z", "build the zip", "deploy to wp.org / SVN trunk and tag", "release as X.Y.Z", "readme not updated after a major release", or "update only the readme on wp org".
+version: 1.3.0
 ---
 
 # WordPress.org Release
@@ -12,18 +12,27 @@ Run the steps in order and stop at the user's checkpoints. Each plugin's own `CL
 
 - **Never add `Co-Authored-By:` or any AI attribution** to commits, tags or PR bodies.
 - **Release order:** work branch → `develop` → `master`/`main` → tag → GitHub release (zip attached) → WordPress.org SVN deploy. Never skip the GitHub release, and never deploy to SVN before it exists. Never commit or merge a work branch straight into master. If the user is on master with changes, create the branch first (`git checkout -b fix/<topic>` carries the changes over).
+- **Review gate:** never merge until `compare-code` says **RELEASE READY** on the final state of the branch. Re-run it after every fix; never merge on an old decision.
 - **Ask before outward actions** unless the user's message already asked for them: pushing, tagging, SVN commit. A request like "merge, tag and deploy" counts as the go-ahead.
 - **Never type a password.** If SVN says `Access denied: user '<name>' cannot modify`, stop, leave the working copy ready, and give the user the command to run with `! …` (or tell them to ask a committer to add them on `wordpress.org/plugins/<slug>/advanced/`).
 - **A tag that was never deployed to SVN can be skipped.** If a fix comes after tagging but before deploying, release the next version (e.g. 1.3.9 tagged but not deployed → ship 1.4.0, and rename the readme's unreleased changelog block to the new version). Do not move a pushed tag.
 - **"Tested up to"**: when the maintainer says they tested on an RC of the next WordPress version (e.g. 7.2 RC3), accept that version.
 
-## 1. Release review
+## 1. Release prep and review gate
 
-- Run `/compare-code` (or the user's review skill). Fix every release blocker before merging.
+Prepare the release on the work branch first, so the review gate sees the final diff:
+
 - Check version consistency: plugin header `Version:`, the version constant, readme `Stable tag`, and `package.json` if the package script reads it.
 - Readme changelog: newest block on top, format `= X.Y.Z – Mon DD, YYYY =`, one `* Type: …` line per change (`New:`, `Improved:`, `Fixed:`/`Fix:`, `Updated:`, `Tested:`, `Security:`), using the plugin's existing style. Bullets are `* `, never `- `. Write in user terms.
 - Readme `Tags:` header: **at most 5 tags**. WordPress.org warns past 5.
 - Release tooling: `.distignore` / package allowlist must keep out review reports (`CODE_REVIEW_REPORT_*.md`), `CHANGELOG.md`, `*.map`, `*.log`, lock files, `node_modules`, `.DS_Store`, tests and dev configs.
+
+Then run the `compare-code` skill on the work branch (base = `master`/`main`; it includes uncommitted changes). Its Release Decision decides what happens next:
+
+- **RELEASE READY** → go to step 2.
+- **Anything else** (NOT READY, READY WITH FIXES, blockers or must-fix items listed) → **stop**. Tell the user exactly what must be fixed: each blocker with `file:line`, why it matters and the fix. Then fix it on the branch if the user asks you to (no AI attribution), or wait for their fixes.
+- **After every fix, re-run `compare-code`** so its report and Release Decision are updated. Repeat until the decision is RELEASE READY. Never continue on an old or stale decision.
+- Show the user the final decision line and the report path before moving on.
 
 ## 2. Git
 
