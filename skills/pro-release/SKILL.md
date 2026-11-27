@@ -1,7 +1,7 @@
 ---
 name: pro-release
-description: Release readiness and release for a Pro (commercial, non-WordPress.org) WordPress plugin, with the rules this user works by. A developer hands over a work branch; the skill runs compare-code until it says RELEASE READY (telling the user what to fix and re-running after each fix), tests the changed features (AI in the browser plus a manual checklist), waits for the user's manual OK, makes sure the branch is not behind master/main (else asks the developer to merge master/main first), checks develop and master/main for merge conflicts, writes the changelog, merges branch → develop → master/main, builds a build-files-only zip (no source, no package.json/composer.json), verifies the zip works on its own, tags and publishes a GitHub release with the zip attached, and writes the hand-off message with the release link for the manager. Use when the user says "pro release", "review the developer's branch", "release readiness for pro", "test and release the pro plugin", "tag and publish the release", "send the zip to sir", "zip with changelog link", or names a Pro plugin branch to release.
-version: 1.2.0
+description: Release a Pro (commercial, non-WordPress.org) plugin from a developer's branch — compare-code until RELEASE READY, browser and manual tests, the user's OK, merge branch → develop → master/main, build-only zip, tagged GitHub release with the zip, hand-off message for the manager. Use when the user says "pro release", "review the developer's branch", "release readiness for pro", "test and release the pro plugin", "tag and publish the release", "send the zip to sir", "zip with changelog link", or names a Pro plugin branch to release.
+version: 1.3.0
 ---
 
 # Pro Plugin Release
@@ -127,14 +127,27 @@ git merge-tree --write-tree --name-only origin/master "$(git commit-tree "$DEV_T
 
 **No conflicts → merge:**
 
+**Merge through pull requests on GitHub, never with a local `git merge` + push.** GitHub signs the merge commit it creates, so the release commit and its tag show **Verified**; a local merge is unsigned and the tag shows unverified (local signing is not set up).
+
 ```bash
-set -e
-git checkout <branch> && git pull --ff-only origin <branch>
-git checkout develop && git pull --ff-only origin develop
-git merge --no-ff -m "Merge branch '<branch>' into develop" <branch> && git push origin develop
-git checkout master && git pull --ff-only origin master      # or main
-git merge --no-ff -m "Merge branch 'develop'" develop && git push origin master
+REPO=$(git remote get-url origin | sed -E 's#.*github.com[:/]##; s#\.git$##')
+git fetch origin
+# 1) developer branch -> develop
+PR1=$(gh pr create --repo "$REPO" --base develop --head <branch> --title "Merge <branch> into develop for X.Y.Z" --body "Release X.Y.Z." | grep -o '[0-9]*$')
+gh pr merge "$PR1" --repo "$REPO" --merge
+# 2) develop -> master/main
+PR2=$(gh pr create --repo "$REPO" --base master --head develop --title "Release X.Y.Z" --body "Release X.Y.Z." | grep -o '[0-9]*$')
+gh pr merge "$PR2" --repo "$REPO" --merge
+# 3) tag the GitHub merge commit
+git fetch origin && git checkout master && git pull --ff-only origin master
+gh api repos/$REPO/commits/$(git rev-parse HEAD) --jq '.commit.verification.verified'   # must print true
+git tag X.Y.Z && git push origin X.Y.Z
 ```
+
+- Use `--merge` (a merge commit), not squash or rebase. Never pass `--admin` to get past branch protection; if a PR needs reviews or checks, stop and tell the user.
+- If the PR shows conflicts, stop (same as the conflict rule) and do not resolve feature logic by guessing.
+- Tag only after the verification check prints `true`.
+- No AI attribution in PR titles or bodies.
 
 Traps:
 - **Filename case:** macOS is case-insensitive, git is not. Before `git add readme.txt`, check `git ls-files | grep -i readme`.
@@ -174,8 +187,7 @@ Zip root folder = exactly the slug; file name = `<plugin-slug>-vX.Y.Z.zip`.
 Only after step 6 passes:
 
 ```bash
-git checkout master && git pull --ff-only origin master
-git tag X.Y.Z && git push origin X.Y.Z
+# The tag was already created on the verified GitHub merge commit in step 4.
 gh release create X.Y.Z <path>/<slug>-vX.Y.Z.zip \
   --repo <org/repo> --title "Version X.Y.Z" --notes-file <notes.md> --latest
 gh release view X.Y.Z --repo <org/repo> --json url,assets --jq '.url, .assets[].name'
@@ -187,20 +199,22 @@ gh release view X.Y.Z --repo <org/repo> --json url,assets --jq '.url, .assets[].
 
 ## 8. Hand-off message (for the user to send to the manager)
 
-Give ready-to-paste text, for example:
+Always give this draft reply, ready to paste, at the end of every release. Use exactly this wording and layout; only fill in the plugin name, version, repo and zip:
 
 ```
-<Plugin Name> X.Y.Z is released.
+Sir,
 
-Release and changelog: https://github.com/<org>/<repo>/releases/tag/X.Y.Z
-Zip: <slug>-vX.Y.Z.zip (attached to the release; local copy: <path>)
+The <Plugin Name> <X.Y.Z> is ready for release. Feel free to release it.
 
 Changelog:
-- New: …
-- Fix: …
+https://github.com/<org>/<repo>/releases/tag/<X.Y.Z>
 
-Note: this is the Pro build, so it ships built files only (no source code, package.json or composer.json). Tested on WordPress <x.y> and WooCommerce <x.y> (if relevant).
+Release-ready zip:
+https://github.com/<org>/<repo>/releases/download/<X.Y.Z>/<slug>-v<X.Y.Z>.zip
 ```
+
+- `<Plugin Name>` is the `Plugin Name:` header without any "(formerly …)" part.
+- The zip link is the attached release asset's download URL; confirm it with `gh release view X.Y.Z --repo <org/repo> --json assets --jq '.assets[].url'`. Below the draft, also tell the user the local zip path in case they attach the file instead.
 
 ## 9. Report
 
