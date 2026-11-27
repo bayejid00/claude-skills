@@ -1,7 +1,7 @@
 ---
 name: wporg-release
-description: Ships a WordPress.org plugin release end to end, with the rules this user works by — release review fixes, version bump, readme changelog, git branch flow (branch → develop → master/main → tag), release zip, testing the zip, and the manual SVN deploy to trunk and tags. Also fixes WordPress.org's "Readme not updated after a major release" notice with a readme-only deploy. Use when the user says "make it ready to release", "merge develop then master", "tag X.Y.Z", "build the zip", "deploy to wp.org / SVN trunk and tag", "release as X.Y.Z", "readme not updated after a major release", or "update only the readme on wp org".
-version: 1.1.0
+description: Ships a WordPress.org plugin release end to end, with the rules this user works by — release review fixes, version bump, readme changelog, git branch flow (branch → develop → master/main → tag), release zip, testing the zip, the GitHub release with the zip attached, and the manual SVN deploy to trunk and tags. Also fixes WordPress.org's "Readme not updated after a major release" notice with a readme-only deploy. Use when the user says "make it ready to release", "merge develop then master", "tag X.Y.Z", "build the zip", "deploy to wp.org / SVN trunk and tag", "release as X.Y.Z", "readme not updated after a major release", or "update only the readme on wp org".
+version: 1.2.0
 ---
 
 # WordPress.org Release
@@ -11,7 +11,7 @@ Run the steps in order and stop at the user's checkpoints. Each plugin's own `CL
 ## Hard rules
 
 - **Never add `Co-Authored-By:` or any AI attribution** to commits, tags or PR bodies.
-- **Branch flow:** work branch → `develop` → `master`/`main` → tag. Never commit or merge a work branch straight into master. If the user is on master with changes, create the branch first (`git checkout -b fix/<topic>` carries the changes over).
+- **Release order:** work branch → `develop` → `master`/`main` → tag → GitHub release (zip attached) → WordPress.org SVN deploy. Never skip the GitHub release, and never deploy to SVN before it exists. Never commit or merge a work branch straight into master. If the user is on master with changes, create the branch first (`git checkout -b fix/<topic>` carries the changes over).
 - **Ask before outward actions** unless the user's message already asked for them: pushing, tagging, SVN commit. A request like "merge, tag and deploy" counts as the go-ahead.
 - **Never type a password.** If SVN says `Access denied: user '<name>' cannot modify`, stop, leave the working copy ready, and give the user the command to run with `! …` (or tell them to ask a committer to add them on `wordpress.org/plugins/<slug>/advanced/`).
 - **A tag that was never deployed to SVN can be skipped.** If a fix comes after tagging but before deploying, release the next version (e.g. 1.3.9 tagged but not deployed → ship 1.4.0, and rename the readme's unreleased changelog block to the new version). Do not move a pushed tag.
@@ -27,22 +27,39 @@ Run the steps in order and stop at the user's checkpoints. Each plugin's own `CL
 
 ## 2. Git
 
+Commit the release changes on the work branch and push it:
+
 ```bash
-git checkout -b fix/<topic>            # or the branch the user named
 git add <only the files you changed>   # never git add -A on a dirty tree without checking
 git commit -m "<type(scope): description>"   # follow the repo's convention
-git push -u origin fix/<topic>
-git checkout develop && git pull --ff-only origin develop
-git merge --no-ff -m "Merge branch 'fix/<topic>' into develop" fix/<topic> && git push origin develop
-git checkout master && git pull --ff-only origin master
-git merge --no-ff -m "Merge branch 'develop'" develop && git push origin master
+git push -u origin <branch>
+```
+
+**Merge through pull requests on GitHub, never with a local `git merge` + push.** GitHub signs the merge commit it creates, so the release commit and its tag show **Verified**; a local merge is unsigned and the tag shows unverified (local signing is not set up).
+
+```bash
+REPO=$(git remote get-url origin | sed -E 's#.*github.com[:/]##; s#\.git$##')
+git fetch origin
+# 1) developer branch -> develop
+PR1=$(gh pr create --repo "$REPO" --base develop --head <branch> --title "Merge <branch> into develop for X.Y.Z" --body "Release X.Y.Z." | grep -o '[0-9]*$')
+gh pr merge "$PR1" --repo "$REPO" --merge
+# 2) develop -> master/main
+PR2=$(gh pr create --repo "$REPO" --base master --head develop --title "Release X.Y.Z" --body "Release X.Y.Z." | grep -o '[0-9]*$')
+gh pr merge "$PR2" --repo "$REPO" --merge
+# 3) tag the GitHub merge commit
+git fetch origin && git checkout master && git pull --ff-only origin master
+gh api repos/$REPO/commits/$(git rev-parse HEAD) --jq '.commit.verification.verified'   # must print true
 git tag X.Y.Z && git push origin X.Y.Z
 ```
+
+- Use `--merge` (a merge commit), not squash or rebase. Never pass `--admin` to get past branch protection; if a PR needs reviews or checks, stop and tell the user.
+- If the PR shows conflicts, stop (same as the conflict rule) and do not resolve feature logic by guessing.
+- Tag only after the verification check prints `true`.
+- No AI attribution in PR titles or bodies.
 
 Traps:
 - **Filename case.** macOS is case-insensitive but git is not. Before `git add readme.txt`, run `git ls-files | grep -i readme`; some repos track `README.txt`. A wrong-case `git add` stages nothing, and the merges that follow become empty merge commits.
 - Chain with `&&` and `set -e` so a failed commit stops the merges.
-- If a local `develop` does not exist, create it from `origin/develop`.
 - Check `git status` before and after; report untracked files you left alone.
 
 ## 3. Build and test the zip
@@ -51,7 +68,22 @@ Traps:
 - Check it: file count, the header version inside the zip, and that none of the excluded files above are in it (`unzip -l … | grep -E "CODE_REVIEW|\.map$|node_modules|lock|\.DS_Store|CHANGELOG.md"`; note `block.json` matches `lock` — use anchored patterns).
 - When the user asks for the zip to test: give the full path and SHA-256, and `open -R <zip>` to show it in Finder. Wait for their OK before deploying.
 
-## 4. SVN deploy (trunk + tag)
+## 4. GitHub release (zip attached)
+
+After the zip passes step 3 and before any SVN work, publish the git release, the same way as `pro-release`:
+
+```bash
+REPO=$(git remote get-url origin | sed -E 's#.*github.com[:/]##; s#\.git$##')
+{ echo "**X.Y.Z - Mon DD, YYYY**"; awk '/^= X.Y.Z /{f=1;next} /^= /{f=0} f && /^\* /' readme.txt; } > <scratchpad>/notes-X.Y.Z.md
+gh release create X.Y.Z <zip> --repo "$REPO" --title "Version X.Y.Z" --notes-file <scratchpad>/notes-X.Y.Z.md --latest
+gh release view X.Y.Z --repo "$REPO" --json url,assets --jq '.url, (.assets[] | .name + " " + .digest)'
+```
+
+- Title `Version X.Y.Z`, tag `X.Y.Z` (no `v`), notes = the readme changelog block for this version under a bold `**X.Y.Z - Mon DD, YYYY**` line (the repo's existing release format), the tested zip attached.
+- Check the asset digest matches the zip's SHA-256.
+- Never move or delete a published release; ship the next version instead.
+
+## 5. SVN deploy (trunk + tag)
 
 The SVN checkouts live in `~/wp-org-plugins/<slug>`.
 
@@ -71,7 +103,7 @@ svn ci -m "Release plugin version X.Y.Z"
 - If `svn ci` prints only a long path list, capture the full log to a file and read the `E165001` lines; do not assume it committed.
 - Verify: `svn log -l1 -v <repo-url>`, `svn cat <repo-url>/trunk/readme.txt | grep "Stable tag"`, `svn cat <repo-url>/tags/X.Y.Z/<main-file>.php | grep Version:`, `svn status` empty.
 
-## 5. "Readme not updated after a major release" notice
+## 6. "Readme not updated after a major release" notice
 
 WordPress.org flags a major release whose description does not mention its new features. Fix the readme only — no version bump, no code.
 
@@ -84,9 +116,9 @@ WordPress.org flags a major release whose description does not mention its new f
 7. Git: branch `fix/readme-X-0-features`, commit `docs(readme): describe the X.0 features in the description`, then develop → master.
 8. Tell the user the notice clears on WordPress.org's next check, which cannot be confirmed from here.
 
-## 6. After the release
+## 7. After the release
 
-- Report: what shipped, commit hashes, tag, SVN revision, zip path, what was verified and what was not.
+- Report: what shipped, commit hashes, tag, GitHub release URL, SVN revision, zip path, what was verified and what was not.
 - Leftovers: test pages, open editor tabs with unsaved changes, untracked files. Do not trash test pages the user keeps for release checks.
 
 For the daily report, use the `eod-report` skill.
