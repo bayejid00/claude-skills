@@ -1,14 +1,14 @@
 ---
 name: pro-release
 description: Release a Pro (commercial, non-WordPress.org) plugin from a developer's branch — compare-code until RELEASE READY, browser and manual tests, the user's OK, merge branch → develop → master/main, build-only zip, tagged GitHub release with the zip, hand-off message for the manager. Use when the user says "pro release", "review the developer's branch", "release readiness for pro", "test and release the pro plugin", "tag and publish the release", "send the zip to sir", "zip with changelog link", or names a Pro plugin branch to release.
-version: 1.3.0
+version: 1.4.0
 ---
 
 # Pro Plugin Release
 
 Run the steps in this order and stop at the user's checkpoints:
 
-**0 Intake → 1 Review gate (compare-code until RELEASE READY) → 2 Test → 2b User approval → 3 Changelog → 4 Behind check + conflict check + merge → 5 Build zip → 6 Verify zip → 7 Tag + GitHub release → 8 Hand-off → 9 Report**
+**0 Intake → 1 Review gate (compare-code until RELEASE READY) → 2 Test → 2b User approval → 3 Changelog + build once → 4 Behind check + conflict check + merge → 5 Build zip → 6 Verify zip → 7 Tag + GitHub release → 8 Hand-off → 9 Report**
 
 Two gates stop the flow: **compare-code must say RELEASE READY** (step 1), and **the user must give a manual OK** (step 2b). Never merge before both.
 
@@ -19,7 +19,8 @@ The plugin's own `CLAUDE.md` wins over this file where they differ (branch names
 - **Never add `Co-Authored-By:` or any AI attribution** to commits, tags, release notes or PR bodies.
 - **Branch flow:** developer branch → `develop` → `master`/`main` → tag. Never merge a work branch straight into master.
 - **Ask before outward actions** (push, tag, publishing the GitHub release) unless the user's message already asked for them. "Merge, tag and release" counts as the go-ahead.
-- **Never move or delete a published tag or release.** If a fix comes after publishing, release the next version.
+- **Build once, before the PR.** If the plugin has a build step (`npm run build` / `npm run release`), run it on the developer branch after the version bump and commit every generated file **before** the PR to `develop` (step 3). After the merges, the tag, zip and release must need no new build commit.
+- **Never move or delete a pushed tag or a published release.** If a fix comes after tagging or publishing, release the next version.
 - **The zip ships build files only.** No JS/SCSS source, no `package.json` / `composer.json` / lock files, no dev tooling. The plugin must work perfectly from that zip alone — verify it (step 6), never assume.
 - **Zip naming:** the folder inside the zip is exactly the plugin slug, and the file is `<plugin-slug>-vX.Y.Z.zip`. Always, even when the repo's own script names it differently (rename after building).
 - **Never send anything to the manager yourself.** Give the user the hand-off text to send.
@@ -90,6 +91,17 @@ Draft from the diff in user terms, dated today, in the GitHub release format the
 
 Write it to a notes file in the scratchpad for step 7. If the plugin keeps a changelog in `readme.txt` or `CHANGELOG.md`, update that too (in its own format) and bump the version in every place from step 1, committed on the branch before merging.
 
+### Build once on the branch (plugins with a build step)
+
+Do this after the version bump, so the committed build matches the release version, and before the PR to `develop`:
+
+1. Find the script: `node -e "console.log(require('./package.json').scripts)"`. Use the one the zip script uses (`release` if `package` depends on it, else `build`). `npm ci` first if `node_modules` is missing.
+2. Run it. It must rebuild **every** bundle the script builds (block editor, admin dashboard, etc.), not only the one the change touched; shared components change several bundles.
+3. `git status --porcelain`: commit all generated files (`build/`, `dist/`, `includes/**/build/`, `index.asset.php`, compiled CSS/JS) on the developer branch, e.g. `build: regenerate bundles for X.Y.Z`, no AI attribution. Leave review reports and other untracked leftovers out.
+4. Run the script a second time. `git status --porcelain` must show no new change; if it does, the build is not reproducible, so stop and tell the user.
+5. Check the build commit holds only generated files and version bumps (`git show --stat HEAD`). Any other source change means re-run `compare-code`.
+6. Push the branch. If the user is already past step 2b, a generated-files-only build commit does not need a new approval; say so in the next update.
+
 ## 4. Conflict check, then merge
 
 Only after step 2b approval.
@@ -147,6 +159,7 @@ git tag X.Y.Z && git push origin X.Y.Z
 - Use `--merge` (a merge commit), not squash or rebase. Never pass `--admin` to get past branch protection; if a PR needs reviews or checks, stop and tell the user.
 - If the PR shows conflicts, stop (same as the conflict rule) and do not resolve feature logic by guessing.
 - Tag only after the verification check prints `true`.
+- Before tagging, on the updated master: `git status --porcelain` is empty and `git diff --stat origin/master` is empty. The build was committed in step 3, so no build runs between the merge and the tag.
 - No AI attribution in PR titles or bodies.
 
 Traps:
@@ -158,8 +171,10 @@ Traps:
 
 From master/main after the merge:
 
-1. Build: `npm ci && npm run build` (or the plugin's release script), and for Composer plugins `composer install --no-dev --optimize-autoloader` so `vendor/` holds only runtime code.
-2. Package with the plugin's own script (`npm run release` / `npm run package`) if it exists, then check it against the lists below. Otherwise stage with an rsync allowlist into `<scratchpad>/<slug>/` and zip from the scratchpad: `cd <scratchpad> && zip -rq <slug>-vX.Y.Z.zip <slug>`.
+1. **No new build.** The build is already committed (step 3). Confirm `git rev-parse HEAD` equals `git rev-parse X.Y.Z^{commit}`. For Composer plugins whose `vendor/` is not tracked, run `composer install --no-dev --optimize-autoloader` so `vendor/` holds only runtime code.
+2. Package with the plugin's own script (`npm run package`; use `npm run release` only if it is the sole zip script, since it may rebuild) if it exists, then check it against the lists below.
+3. **Clean-tree check, always.** `git status --porcelain` right after packaging must show no tracked change (untracked review files and untracked `vendor/` are fine). If a bundle changed, the committed build and the zip disagree: **stop, do not publish the release**, and tell the user. Fix: commit the files through PR → `develop` → `master` and ship the next version; the tag stays as is. The build was not run on the branch in step 3.
+4. If the plugin has no packaging script, stage with an rsync allowlist into `<scratchpad>/<slug>/` and zip from the scratchpad: `cd <scratchpad> && zip -rq <slug>-vX.Y.Z.zip <slug>`.
 
 **Must NOT ship:**
 - Source: JS/JSX/TS/SCSS sources (`src/` front-end sources, `blocks/` sources, `apps/`, `*.jsx`, `*.ts`, `*.tsx`, `*.scss`), source maps `*.map`.
