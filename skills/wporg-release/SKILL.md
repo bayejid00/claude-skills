@@ -1,7 +1,7 @@
 ---
 name: wporg-release
 description: Ships a WordPress.org plugin release end to end, with the rules this user works by — compare-code until RELEASE READY, version bump, readme changelog, git branch flow (branch → develop → master/main → tag), release zip, testing the zip, the GitHub release with the zip attached, and the manual SVN deploy to trunk and tags. Also fixes WordPress.org's "Readme not updated after a major release" notice with a readme-only deploy. Use when the user says "make it ready to release", "merge develop then master", "tag X.Y.Z", "build the zip", "deploy to wp.org / SVN trunk and tag", "release as X.Y.Z", "readme not updated after a major release", or "update only the readme on wp org".
-version: 1.3.0
+version: 1.4.0
 ---
 
 # WordPress.org Release
@@ -15,7 +15,8 @@ Run the steps in order and stop at the user's checkpoints. Each plugin's own `CL
 - **Review gate:** never merge until `compare-code` says **RELEASE READY** on the final state of the branch. Re-run it after every fix; never merge on an old decision.
 - **Ask before outward actions** unless the user's message already asked for them: pushing, tagging, SVN commit. A request like "merge, tag and deploy" counts as the go-ahead.
 - **Never type a password.** If SVN says `Access denied: user '<name>' cannot modify`, stop, leave the working copy ready, and give the user the command to run with `! …` (or tell them to ask a committer to add them on `wordpress.org/plugins/<slug>/advanced/`).
-- **A tag that was never deployed to SVN can be skipped.** If a fix comes after tagging but before deploying, release the next version (e.g. 1.3.9 tagged but not deployed → ship 1.4.0, and rename the readme's unreleased changelog block to the new version). Do not move a pushed tag.
+- **Build once, before the PR.** If the plugin has a build step (`npm run build` / `npm run release`), run it on the work branch and commit every generated file **before** the PR to `develop`. After the merges, tagging, zip and GitHub release must need no new build commit (see step 1).
+- **A tag that was never deployed to SVN can be skipped.** If a fix comes after tagging but before deploying, release the next version (e.g. 1.3.9 tagged but not deployed → ship 1.4.0, and rename the readme's unreleased changelog block to the new version). Never move or delete a pushed tag.
 - **"Tested up to"**: when the maintainer says they tested on an RC of the next WordPress version (e.g. 7.2 RC3), accept that version.
 
 ## 1. Release prep and review gate
@@ -25,6 +26,12 @@ Prepare the release on the work branch first, so the review gate sees the final 
 - Check version consistency: plugin header `Version:`, the version constant, readme `Stable tag`, and `package.json` if the package script reads it.
 - Readme changelog: newest block on top, format `= X.Y.Z – Mon DD, YYYY =`, one `* Type: …` line per change (`New:`, `Improved:`, `Fixed:`/`Fix:`, `Updated:`, `Tested:`, `Security:`), using the plugin's existing style. Bullets are `* `, never `- `. Write in user terms.
 - Readme `Tags:` header: **at most 5 tags**. WordPress.org warns past 5.
+- **Build once (plugins with a build step).** After the version bump and the final code changes, and before `compare-code`'s last run and the PR:
+  1. Find the script: `node -e "console.log(require('./package.json').scripts)"`. Use the one the zip script uses (`release` if `package` depends on it, else `build`). Install deps first if `node_modules` is missing.
+  2. Run it. It must rebuild **every** bundle the release script builds (block editor, admin dashboard, etc.), not just the one you touched; shared components change several bundles.
+  3. `git status --porcelain`: commit all generated files (`build/`, `includes/**/build/`, `index.asset.php`, `*.css`/`*.js` outputs) with the source change, e.g. `build: regenerate bundles for X.Y.Z`. Do not commit review reports or other untracked leftovers.
+  4. Run the script a second time. `git status --porcelain` must show no new change. If it does, the build is not reproducible (timestamps, hashes); stop and tell the user.
+  5. Never commit `.map` files or anything `.distignore` excludes unless the repo already tracks them.
 - Release tooling: `.distignore` / package allowlist must keep out review reports (`CODE_REVIEW_REPORT_*.md`), `CHANGELOG.md`, `*.map`, `*.log`, lock files, `node_modules`, `.DS_Store`, tests and dev configs.
 
 Then run the `compare-code` skill on the work branch (base = `master`/`main`; it includes uncommitted changes). Its Release Decision decides what happens next:
@@ -64,16 +71,20 @@ git tag X.Y.Z && git push origin X.Y.Z
 - Use `--merge` (a merge commit), not squash or rebase. Never pass `--admin` to get past branch protection; if a PR needs reviews or checks, stop and tell the user.
 - If the PR shows conflicts, stop (same as the conflict rule) and do not resolve feature logic by guessing.
 - Tag only after the verification check prints `true`.
+- Before tagging, on the updated master check the build is in git: `git status --porcelain` is empty and `git diff --stat origin/master` is empty. The build was committed in step 1, so no build runs between the merge and the tag.
 - No AI attribution in PR titles or bodies.
 
 Traps:
 - **Filename case.** macOS is case-insensitive but git is not. Before `git add readme.txt`, run `git ls-files | grep -i readme`; some repos track `README.txt`. A wrong-case `git add` stages nothing, and the merges that follow become empty merge commits.
+- **Generated files.** A source fix in shared components can change more than one bundle (block editor and admin dashboard). Build everything and commit all outputs; a missed bundle forces a new version.
 - Chain with `&&` and `set -e` so a failed commit stops the merges.
 - Check `git status` before and after; report untracked files you left alone.
 
 ## 3. Build and test the zip
 
-- `npm run package` (or `npm run release` when the build must run first). The zip lands beside the plugin folder, usually `../<slug>-v<version>.zip`.
+- Build the zip from the tagged master commit: `git rev-parse HEAD` equals `git rev-parse X.Y.Z^{commit}`.
+- `npm run package`, or `npm run release` when that is the only zip script (it may rebuild). The zip lands beside the plugin folder, usually `../<slug>-v<version>.zip`.
+- **Clean-tree check, always.** Run `git status --porcelain` right after the zip script. It must show no tracked change (untracked review files are fine). If a bundle changed, the committed build and the zip disagree. **Stop and tell the user**, and do not publish the release or deploy. Fix: commit the files through PR → `develop` → `master` and ship the next version (the tag stays as is). The build was not run on the branch in step 1.
 - Check it: file count, the header version inside the zip, and that none of the excluded files above are in it (`unzip -l … | grep -E "CODE_REVIEW|\.map$|node_modules|lock|\.DS_Store|CHANGELOG.md"`; note `block.json` matches `lock` — use anchored patterns).
 - When the user asks for the zip to test: give the full path and SHA-256, and `open -R <zip>` to show it in Finder. Wait for their OK before deploying.
 
