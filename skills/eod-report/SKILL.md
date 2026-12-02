@@ -8,6 +8,10 @@ version: 1.0.0
 
 Build the report from what actually happened today: this session's work, commits, tags, SVN revisions and releases. Never list work that did not happen, and never pad.
 
+## First: read the day's worklog
+
+Run `~/bin/wl report` (or `~/bin/wl report YYYY-MM-DD` for another day). It prints a digest of the whole PC's day, across all sessions: manual notes the user logged with `wl "…"` (always include these — e.g. Asana tickets, meetings), git commits/tags/uncommitted work per repo, Claude Code prompts per project, release/deploy shell commands, and app/window time. Use it to recover work done in other sessions. Turn signals into plain-language entries; skip noise (idle browsing, branch housekeeping) and ask about anything ambiguous.
+
 ## Format (default: numbered list with short details)
 
 ```
