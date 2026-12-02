@@ -1,7 +1,7 @@
 ---
 name: compare-code
 description: Compare current branch with its base branch (master/main) for a WordPress plugin, review only the changed code against WordPress Coding Standards (WPCS), PSR-4, PSR-12, security, Gutenberg/JS, REST, performance and upgrade-path rules, verify every finding, give a definitive release decision, and generate a readme.txt-style changelog. Use when the user asks to "compare with master", "compare code", "release review of this branch", "is this branch release ready", or wants a branch review plus changelog.
-version: 1.12.0
+version: 1.13.0
 ---
 
 # Compare Code with Base Branch
@@ -500,21 +500,38 @@ Record the outcome in the report as a short table: entry, fix commit(s), evidenc
 
 **Version & date:** version from the main plugin file `Version:` (or readme `Stable tag`); if the code references a higher version (`@since`, constants, docs), use that and flag the header mismatch. Date = today unless given.
 
-**Format (WordPress readme.txt style):**
+**Format — depends on the edition (Free or Pro):**
+
+- **Pro** when the plugin folder/slug or `Plugin Name:` contains "Pro" (e.g. `wp-team-pro`, `shaped-recommend-pro`), or the plugin is not distributed on WordPress.org. Otherwise **Free**.
+
+**Free (WordPress.org `readme.txt` style):**
 
 ```markdown
-2.8.0 – Aug 08, 2024
-New: The Hide On Sale Products option to keep discounted items out of the carousel.
-Improved: The How To Use Shortcode section moved to the right side of the page.
-Fixed: The accordion icon not showing on the mobile view.
-Updated: The language (.pot) file.
-Tested: WordPress 6.6.1 compatibility.
+= Version 2.8.0 – Aug 08, 2024 =
+* New: The Hide On Sale Products option to keep discounted items out of the carousel.
+* Improved: The How To Use Shortcode section moved to the right side of the page.
+* Fixed: The accordion icon not showing on the mobile view.
+* Updated: The language (.pot) file.
+* Tested: WordPress 6.6.1 compatibility.
 ```
+
+**Pro (Markdown style):**
+
+```markdown
+**Version 4.0.6 – Jul 31, 2026**
+- New: The Hide On Sale Products option to keep discounted items out of the carousel.
+- Improved: The How To Use Shortcode section moved to the right side of the page.
+- Fixed: The accordion icon not showing on the mobile view.
+- Updated: The language (.pot) file.
+- Tested: WordPress 6.6.1 compatibility.
+```
+
+Output the changelog inside a fenced `markdown` code block so the user can copy it as-is.
 
 **Rules:**
 - **US standard throughout:** American English spelling (color, behavior, customize, canceled, center, gray, license), US date order `Mon DD, YYYY` (`Nov 23, 2026`), US punctuation (Oxford comma; periods and commas inside quotation marks), title case for UI labels as they appear in the plugin.
-- Heading `X.Y.Z – Mon DD, YYYY` with an en dash (`–`). Newest on top.
-- One change per line, plain text, sentence case, ends with a period. No bullets/bold/nesting.
+- Heading `Version X.Y.Z – Mon DD, YYYY` with an en dash (`–`): wrapped as `= … =` for Free, `**…**` for Pro. Newest on top.
+- One change per line, sentence case, ends with a period. Each line starts with `* ` (Free) or `- ` (Pro), then the prefix. No other bold and no nesting.
 - Lists of three or more items use the Oxford comma ("Private, pending, and scheduled carousels"). Two items take no comma before "and"/"or" ("The navigation and pagination options").
 - Include only what users see or feel. Exclude refactors, renames, tests, tooling, internal hooks, dependency bumps — unless behavior visibly changes.
 - **Noteworthy only — run every line through this filter before writing it.** A line must pass all three: (1) a user of the released build would notice the change or rely on it; (2) it changes what the plugin *does* (a feature, a fixed bug, a security property, compatibility, clearly noticeable speed); (3) the user benefits from reading it in release notes. Leave the line out, even when it is user-visible and verified against `REL`, if it is:
