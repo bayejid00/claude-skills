@@ -1,7 +1,7 @@
 ---
 name: pro-release
 description: Release a Pro (commercial, non-WordPress.org) plugin from a developer's branch — compare-code until RELEASE READY, browser and manual tests, the user's OK, merge branch → develop → master/main, build-only zip, tagged GitHub release with the zip, hand-off message for the manager. Use when the user says "pro release", "review the developer's branch", "release readiness for pro", "test and release the pro plugin", "tag and publish the release", "send the zip to sir", "zip with changelog link", or names a Pro plugin branch to release.
-version: 1.4.0
+version: 1.5.0
 ---
 
 # Pro Plugin Release
@@ -20,10 +20,22 @@ The plugin's own `CLAUDE.md` wins over this file where they differ (branch names
 - **Branch flow:** developer branch → `develop` → `master`/`main` → tag. Never merge a work branch straight into master.
 - **Ask before outward actions** (push, tag, publishing the GitHub release) unless the user's message already asked for them. "Merge, tag and release" counts as the go-ahead.
 - **Build once, before the PR.** If the plugin has a build step (`npm run build` / `npm run release`), run it on the developer branch after the version bump and commit every generated file **before** the PR to `develop` (step 3). After the merges, the tag, zip and release must need no new build commit.
-- **Never move or delete a pushed tag or a published release.** If a fix comes after tagging or publishing, release the next version.
+- **Never move or delete a pushed tag or a published release, except under "Replacing a version not yet shipped" below.** If a fix comes after tagging or publishing, release the next version.
 - **The zip ships build files only.** No JS/SCSS source, no `package.json` / `composer.json` / lock files, no dev tooling. The plugin must work perfectly from that zip alone — verify it (step 6), never assume.
 - **Zip naming:** the folder inside the zip is exactly the plugin slug, and the file is `<plugin-slug>-vX.Y.Z.zip`. Always, even when the repo's own script names it differently (rename after building).
 - **Never send anything to the manager yourself.** Give the user the hand-off text to send.
+
+## Replacing a version not yet shipped to customers
+
+The GitHub release is the hand-off to the manager, not the customer release. Until the manager ships it, the user may find bugs or want improvements, and the developer adds commits to the **same** developer branch under the **same** version. When the user says the version is "not yet released" and the branch has new commits:
+
+1. **Don't pull or touch the repo first.** Ask whether to re-run now or wait. Only the user's yes starts it.
+2. Confirm the state: `git fetch origin --tags`, then the new commits (`git log --oneline origin/master..origin/<branch>`), and the tag/release (`gh release view X.Y.Z`, with the asset's download count).
+3. Re-run the flow from **step 1** on the branch: compare-code until RELEASE READY, test the changed parts (step 2), the changelog against the **last version actually shipped**, not the unshipped GitHub release (step 3). Fixes to code that is new in this unshipped version are regressions and stay out of the changelog. Then step 2b with the developer branch check and the optional test zip.
+4. The merge-base check in step 4 will show the branch "behind" `master`/`main` by the old release's merge commits. If `git diff origin/<branch>...origin/master` is empty (no content), that is fine; say so.
+5. **Separate confirmation to replace**, after the 2b OK and before merging: say plainly that the published release X.Y.Z and its tag will be deleted permanently, the old zip link stops working, and the N copies already downloaded differ from the new X.Y.Z. Wait for a yes for this specific replacement.
+6. Merge through PRs (step 4). Then delete the old release and tag: `gh release delete X.Y.Z --repo <org/repo> --yes --cleanup-tag && git tag -d X.Y.Z`. Re-tag on the new verified merge commit and continue with steps 5–9. The changelog date is the new release day.
+7. If the manager **has already shipped** X.Y.Z (customers have it), never replace it: release the next version instead.
 
 ## 0. Intake
 
@@ -74,7 +86,17 @@ Before any merge, stop and present to the user:
 - The manual checklist for their own testing.
 - The proposed version and changelog draft.
 
-Then **wait for the user's explicit OK** ("okay", "approved", "go ahead"). This approval is required every release, even if the original message said "release it" — that earlier instruction does not replace this checkpoint. If the user reports a problem from their manual testing, go back to step 1.
+- **The developer branch check request:** the user checks the developer branch themselves before it is merged into `develop`. Leave the branch checked out on the local site (`git checkout <branch>`, plugin active) and say so: "`<branch>` @ `<short-sha>` is checked out on `<siteurl>` — check it, then reply OK to merge it into `develop`." Name the exact commit; the OK covers only that commit.
+
+- **Offer a test zip from the branch** for the user's live/staging site: "Need a test zip of `<branch>` @ `<short-sha>` for the live site?" Build it when asked (or when the user's request already asked for one):
+  - Same rules as steps 5–6: build files only, root folder exactly the slug, the must-not-ship list excluded, the contents/version/reference checks from step 6 run on it. Package from the branch commit (`git archive <sha>` with the plugin's allowlist, or its own package script on a clean checkout of that commit), never from a dirty working tree; `git status --porcelain` must show no tracked change afterward.
+  - Name it `<slug>-vX.Y.Z-<short-sha>-test.zip` in the scratchpad so it can never be mistaken for the release build. Give the user its full path and SHA-256.
+  - Never attach it to a GitHub release, never tag for it, never upload it anywhere. The user installs it on their site themselves.
+  - The test zip belongs to that commit. If the branch changes after it, offer a new test zip with the new SHA when asking for the OK again.
+
+Then **wait for the user's explicit OK** ("okay", "approved", "go ahead") given after that request. This approval is required every release, even if the original message said "release it" — that earlier instruction does not replace this checkpoint. If the user reports a problem from their manual testing, go back to step 1.
+
+**Approval is tied to the commit.** If anything is committed on the branch after the OK (changelog wording, readme, build), the branch has changed: before opening the PR to `develop`, stop again, show the new commits (`git log --oneline <approved-sha>..HEAD`), keep the branch checked out on the local site, and ask the user to check the branch once more and OK the merge. Never open the `develop` PR on an OK given for an earlier commit, and never treat an OK of the changelog text as an OK to merge.
 
 ## 3. Changelog
 
@@ -104,7 +126,7 @@ Do this after the version bump, so the committed build matches the release versi
 
 ## 4. Conflict check, then merge
 
-Only after step 2b approval.
+Only after step 2b approval **for the branch's current head commit** (`git rev-parse --short origin/<branch>` equals the SHA the user OK'd after checking the branch). If it differs, go back to 2b and ask again.
 
 **First: the developer branch must not be behind `master`/`main`.**
 
