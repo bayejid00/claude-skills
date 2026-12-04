@@ -1,7 +1,7 @@
 ---
 name: wporg-release
 description: Ships a WordPress.org plugin release end to end, with the rules this user works by — compare-code until RELEASE READY, version bump, readme changelog, git branch flow (branch → develop → master/main → tag), release zip, testing the zip, the GitHub release with the zip attached, and the manual SVN deploy to trunk and tags. Also fixes WordPress.org's "Readme not updated after a major release" notice with a readme-only deploy. Use when the user says "make it ready to release", "merge develop then master", "tag X.Y.Z", "build the zip", "deploy to wp.org / SVN trunk and tag", "release as X.Y.Z", "readme not updated after a major release", or "update only the readme on wp org".
-version: 1.4.0
+version: 1.5.0
 ---
 
 # WordPress.org Release
@@ -11,11 +11,12 @@ Run the steps in order and stop at the user's checkpoints. Each plugin's own `CL
 ## Hard rules
 
 - **Never add `Co-Authored-By:` or any AI attribution** to commits, tags or PR bodies.
-- **Release order:** work branch → `develop` → `master`/`main` → tag → GitHub release (zip attached) → WordPress.org SVN deploy. Never skip the GitHub release, and never deploy to SVN before it exists. Never commit or merge a work branch straight into master. If the user is on master with changes, create the branch first (`git checkout -b fix/<topic>` carries the changes over).
+- **Release order:** work branch → **test zip from the work branch, user OK** → `develop` → `master`/`main` → tag → GitHub release (zip attached) → WordPress.org SVN deploy. Never skip the GitHub release, and never deploy to SVN before it exists. Never commit or merge a work branch straight into master. If the user is on master with changes, create the branch first (`git checkout -b fix/<topic>` carries the changes over).
 - **Review gate:** never merge until `compare-code` says **RELEASE READY** on the final state of the branch. Re-run it after every fix; never merge on an old decision.
 - **Ask before outward actions** unless the user's message already asked for them: pushing, tagging, SVN commit. A request like "merge, tag and deploy" counts as the go-ahead.
 - **Never type a password.** If SVN says `Access denied: user '<name>' cannot modify`, stop, leave the working copy ready, and give the user the command to run with `! …` (or tell them to ask a committer to add them on `wordpress.org/plugins/<slug>/advanced/`).
 - **Build once, before the PR.** If the plugin has a build step (`npm run build` / `npm run release`), run it on the work branch and commit every generated file **before** the PR to `develop`. After the merges, tagging, zip and GitHub release must need no new build commit (see step 1).
+- **Test the zip before the PR.** The user tests a zip built from the work branch before anything is merged or tagged (step 1b), so a packaging or code problem never forces a re-tag, a replaced release asset or a skipped version.
 - **A tag that was never deployed to SVN can be skipped.** If a fix comes after tagging but before deploying, release the next version (e.g. 1.3.9 tagged but not deployed → ship 1.4.0, and rename the readme's unreleased changelog block to the new version). Never move or delete a pushed tag.
 - **"Tested up to"**: when the maintainer says they tested on an RC of the next WordPress version (e.g. 7.2 RC3), accept that version.
 
@@ -33,13 +34,49 @@ Prepare the release on the work branch first, so the review gate sees the final 
   4. Run the script a second time. `git status --porcelain` must show no new change. If it does, the build is not reproducible (timestamps, hashes); stop and tell the user.
   5. Never commit `.map` files or anything `.distignore` excludes unless the repo already tracks them.
 - Release tooling: `.distignore` / package allowlist must keep out review reports (`CODE_REVIEW_REPORT_*.md`), `CHANGELOG.md`, `*.map`, `*.log`, lock files, `node_modules`, `.DS_Store`, tests and dev configs.
+- **Anchor root-only patterns.** A `.distignore` line without a leading `/` matches at any depth: `package.json` also drops `src/**/package.json`. Write root-only dev files as `/package.json`, `/package-lock.json`, `/scripts`. Never drop a file the last release shipped unless the user agrees (step 1b compares the file lists).
 
 Then run the `compare-code` skill on the work branch (base = `master`/`main`; it includes uncommitted changes). Its Release Decision decides what happens next:
 
-- **RELEASE READY** → go to step 2.
+- **RELEASE READY** → go to step 1b.
 - **Anything else** (NOT READY, READY WITH FIXES, blockers or must-fix items listed) → **stop**. Tell the user exactly what must be fixed: each blocker with `file:line`, why it matters and the fix. Then fix it on the branch if the user asks you to (no AI attribution), or wait for their fixes.
 - **After every fix, re-run `compare-code`** so its report and Release Decision are updated. Repeat until the decision is RELEASE READY. Never continue on an old or stale decision.
 - Show the user the final decision line and the report path before moving on.
+
+## 1b. Test zip before the PR
+
+After RELEASE READY, and before any PR, tag or merge, build the release zip from the **committed, pushed** work branch and hand it to the user to test.
+
+1. Commit and push the work branch (step 2's first block). `git status --porcelain` shows no tracked change.
+2. Build the zip exactly as step 3 will: `npm run package` / `npm run release` when the plugin has one. Otherwise:
+   ```bash
+   S=<scratchpad>/zip; rm -rf "$S"; mkdir -p "$S/export" "$S/stage"
+   git archive HEAD | tar -x -C "$S/export"
+   rsync -a --exclude-from=.distignore "$S/export/" "$S/stage/<slug>/"
+   Z="$(cd .. && pwd)/<slug>-v<version>.zip"; rm -f "$Z"   # beside the plugin folder
+   (cd "$S/stage" && zip -qrX "$Z" <slug> -x '*.DS_Store')
+   ```
+3. Check it like step 3: file count, header version, `Stable tag`, no excluded files, clean tree after the build.
+4. **Compare with the live WordPress.org zip** (the current stable release), so every packaging and content change is seen before the PR:
+   ```bash
+   C=<scratchpad>/cmp; rm -rf "$C"; mkdir -p "$C/old" "$C/new"
+   curl -sfL -o "$C/wporg.zip" https://downloads.wordpress.org/plugin/<slug>.zip
+   unzip -q "$C/wporg.zip" -d "$C/old"; unzip -q <zip> -d "$C/new"
+   grep -i 'Version:' "$C/old/<slug>/<main-file>.php"                  # the live version, = <last> tag
+   diff -rq "$C/old/<slug>" "$C/new/<slug>" > "$C/diff.txt"
+   grep '^Only in' "$C/diff.txt"                                        # added / removed files
+   grep '^Files' "$C/diff.txt" | sed -E "s#Files $C/old/<slug>/([^ ]+) and.*#\1#" | sort > "$C/changed.txt"
+   git diff --name-only --diff-filter=M <last> HEAD | sort > "$C/git.txt"   # filter out paths .distignore drops
+   diff "$C/changed.txt" "$C/git.txt" && echo "changed files match git <last>..HEAD"
+   ```
+   Report a short table (size and file count, old vs new) and:
+   - **Removed files:** each one needs the user's OK or a `.distignore` fix. Never drop a file the live release ships without asking.
+   - **Added files:** expected ones (new features, translations) vs anything dev-looking (tooling, lock files, reports), which is a `.distignore` fix.
+   - **Changed files:** must equal git's `<last>..HEAD` list (minus `.distignore`d paths). A file changed in the zip but not in git means a stale build or a packaging problem; a file changed in git but not in the zip means a missed build or a wrong exclude. Stop and tell the user either way.
+   - `vendor/` and other bundled libraries: identical unless the release meant to update them.
+   Run this again on the final zip in step 3 if anything changed since the test zip.
+5. Give the full path and SHA-256, run `open -R <zip>`, and **wait for the user's OK**.
+6. If the user finds a problem: fix it on the work branch, re-run `compare-code`, rebuild the zip, and ask again. Nothing is merged or tagged yet, so no version is lost.
 
 ## 2. Git
 
@@ -82,11 +119,12 @@ Traps:
 
 ## 3. Build and test the zip
 
-- Build the zip from the tagged master commit: `git rev-parse HEAD` equals `git rev-parse X.Y.Z^{commit}`.
+- Build the zip from the tagged master commit: `git rev-parse HEAD` equals `git rev-parse X.Y.Z^{commit}`. Use the same method as the step 1b test zip.
+- **Match the tested zip.** Its content must equal the zip the user approved in 1b: `diff -r` of the two unpacked trees shows no difference (the merges add no file changes). If it differs, stop and tell the user before publishing.
 - `npm run package`, or `npm run release` when that is the only zip script (it may rebuild). The zip lands beside the plugin folder, usually `../<slug>-v<version>.zip`.
 - **Clean-tree check, always.** Run `git status --porcelain` right after the zip script. It must show no tracked change (untracked review files are fine). If a bundle changed, the committed build and the zip disagree. **Stop and tell the user**, and do not publish the release or deploy. Fix: commit the files through PR → `develop` → `master` and ship the next version (the tag stays as is). The build was not run on the branch in step 1.
 - Check it: file count, the header version inside the zip, and that none of the excluded files above are in it (`unzip -l … | grep -E "CODE_REVIEW|\.map$|node_modules|lock|\.DS_Store|CHANGELOG.md"`; note `block.json` matches `lock` — use anchored patterns).
-- When the user asks for the zip to test: give the full path and SHA-256, and `open -R <zip>` to show it in Finder. Wait for their OK before deploying.
+- Give the full path and SHA-256 of the final zip. The user already tested the same content in 1b, so deploy after the GitHub release when the user has asked for it.
 
 ## 4. GitHub release (zip attached)
 
