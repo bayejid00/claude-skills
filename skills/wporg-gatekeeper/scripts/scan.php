@@ -591,7 +591,7 @@ foreach ( $php_files as $rel => $abs ) {
 			continue;
 		}
 
-		if ( T_GLOBAL === $id ) {
+		if ( T_GLOBAL === $id && ! in_array( gk_tval( $toks[ max( 0, gk_sig( $toks, $i, -1 ) ) ] ), array( '::', '->', '?->' ), true ) ) {
 			for ( $j = $i + 1; $j < $n && ';' !== gk_tval( $toks[ $j ] ); $j++ ) {
 				if ( T_VARIABLE === gk_tid( $toks[ $j ] ) ) {
 					$gv = ltrim( gk_tval( $toks[ $j ] ), '$' );
@@ -684,7 +684,10 @@ foreach ( $php_files as $rel => $abs ) {
 						gk_add( 'BLOCKER', 'C6 REST permission', 'At least one REST route is missing permission_callback.', $rel, $line, gk_line_text( $rel, $line ) );
 					}
 					if ( false !== stripos( $a2, '__return_true' ) ) {
-						gk_add( 'VERIFY', 'C6 REST public', 'permission_callback is __return_true. That is OK only for public, read-only data.', $rel, $line, gk_line_text( $rel, $line ) );
+						gk_add( 'VERIFY', 'C6 REST public', 'permission_callback is __return_true. Fine for intentionally public endpoints (the review email says so), but the reviewer will ask: keep a code comment saying why it is public and what protects it (order key, rate limit, spam check), and say it in the reply.', $rel, $line, gk_line_text( $rel, $line ) );
+					}
+					if ( preg_match( '/[\'"]permission_callback[\'"]\s*=>\s*(?:\$this|self|static|parent|\\\\?[A-Z][\w\\\\]*)\s*(?:->|::)\s*\w+\s*\(/', $a2 ) ) {
+						gk_add( 'WARN', 'A7 REST permission hidden', 'permission_callback is the result of a helper call, so the reviewer tool cannot see a capability check. Shaped Funnel 1.0.0 had 28 routes flagged for $this->permission( self::ROUTE ). Write the check where the route is registered: static fn() => current_user_can( \'cap\' ) (it may still call your helper with that result).', $rel, $line, gk_line_text( $rel, $line ) );
 					}
 				}
 			}
@@ -694,6 +697,9 @@ foreach ( $php_files as $rel => $abs ) {
 			list( $args ) = gk_args( $toks, $k );
 			if ( isset( $args[0] ) ) {
 				$hook = gk_eval( $toks, $args[0], $class );
+				if ( in_array( $hook, array( 'admin_notices', 'all_admin_notices', 'network_admin_notices', 'user_admin_notices', 'wp_dashboard_setup' ), true ) ) {
+					gk_add( 'VERIFY', 'G11 admin notice', "Hooks '$hook'. Guideline 11 (flagged by the automated pre-review on Shaped Funnel): show it only on your own screens or where it is relevant, for users with the capability, dismissible, and gone once resolved. No upsell nags.", $rel, $line, gk_line_text( $rel, $line ) );
+				}
 				if ( preg_match( '/^(wp_ajax_nopriv_|wp_ajax_|admin_post_nopriv_|admin_post_)(.*)$/', $hook, $hm ) ) {
 					gk_reg( 'AJAX/admin-post action', $hm[2], gk_src( $toks, $args[0] ), $rel, $line );
 					if ( false !== strpos( $hm[1], 'nopriv' ) ) {
@@ -772,10 +778,15 @@ $PHP_RULES = array(
 	array( 'VERIFY', 'G8 iframe', '/<iframe\b[^>]*\ssrc=/i', 'Iframes that pull remote pages into the admin are not allowed. Use APIs.' ),
 	array( 'VERIFY', 'G7 external request', '/\bwp_(?:safe_)?remote_(?:get|post|head|request)\s*\(|\bdownload_url\s*\(/', 'External call: document it in the readme "External services" section (what, when, what data, ToS, privacy). It needs opt-in if it sends user or site data.' ),
 	array( 'BLOCKER', 'D remote CDN asset', $CDN, 'Assets must be bundled locally. No CDN for JS or CSS.' ),
+	array( 'BLOCKER', 'A7 direct mysqli', '/(?<![\w>:$])mysqli?_[a-z_]+\s*\(/i', 'Direct mysqli_*/mysql_* call. Flagged as "Unsafe SQL calls" on Shaped Funnel (mysqli_errno($dbh)). Use $wpdb only: $wpdb->prepare(), $wpdb->last_error.' ),
+	array( 'WARN', 'A7 ABSPATH as a path', '/(?<![\'"\w])ABSPATH\b(?!\s*\.\s*[\'"](?:wp-admin\/includes|wp-includes)\/)(?!\s*\.\s*WPINC\b)/', 'ABSPATH used to locate or compare paths. Shaped Funnel was flagged for array( ABSPATH, WP_CONTENT_DIR ) in a temp-dir check: use wp_upload_dir()/<slug>/ (protected) or get_temp_dir()/wp_tempnam(), and delete the file after use. require_once ABSPATH . \'wp-admin/includes/...\' is fine.' ),
+	array( 'BLOCKER', 'A7 custom code', '/[\'"](?:_?[a-z0-9]+_)?custom[_-]?(?:css|js|javascript|scripts?|php|code|html)[\'"]|\bclass\s+Custom_?Code\b|[\'"](?:_?[a-z0-9]+_)?(?:header|footer|head|body)[_-](?:scripts?|code|html)[\'"]|[\'"](?:_?[a-z0-9]+_)?tracking[_-]?(?:code|script)[\'"]/i', 'Setting or meta that looks like user-supplied custom CSS/JS/PHP/HTML. WordPress.org no longer allows saving arbitrary custom CSS, JavaScript or PHP (Shaped Funnel 1.0.0: CustomCode, "CSS filtering does not prevent arbitrary CSS"). Remove it; ask for values (a colour, an ID) and generate the code.' ),
+	array( 'VERIFY', 'A7 inline code from settings', '/\bwp_add_inline_(?:script|style)\s*\([^;]*\b(?:get_option|get_post_meta|get_theme_mod|get_user_meta|get_term_meta|get_metadata)\s*\(/', 'Inline script/style built straight from a stored value. If the stored value is user-written code, this is the "arbitrary custom CSS/JS" pattern (A7). Generated CSS from validated values is fine.' ),
+	array( 'WARN', 'A7 tracking service', '#graph\.facebook\.com|connect\.facebook\.net|\bfbq\s*\(|googletagmanager\.com|google-analytics\.com|\bgtag\s*\(|analytics\.tiktok\.com|\bttq\.(?:track|page)|snap\.licdn\.com|\bclarity\.ms|static\.hotjar\.com|api\.mixpanel\.com|api\.segment\.io|posthog\.com|plausible\.io|api\.amplitude\.com#i', 'Ad or analytics service (pixel / Conversions API / GA). Sending visitor data needs explicit visitor consent before dispatch, off by default, and no setting may bypass consent (Shaped Funnel: Meta Conversions API with "Consent Handling: Off"). Google Analytics in wp-admin is never allowed, even opt-in. List it under External services.' ),
 	array( 'VERIFY', 'D Google Fonts', '#https?://fonts\.(?:googleapis|gstatic)\.com#i', 'Allowed (GPL fonts), but it is an external call. Disclose it in the readme, or better, bundle the fonts locally.' ),
 );
 
-$TEXT_RULES    = array( 'C4 unfiltered uploads', 'C5 core bootstrap', 'D update checker', 'A4 hard-coded paths', 'D remote file_get_contents', 'D raw script/style tag', 'G8 iframe', 'D remote CDN asset', 'D Google Fonts' );
+$TEXT_RULES    = array( 'C4 unfiltered uploads', 'C5 core bootstrap', 'D update checker', 'A4 hard-coded paths', 'D remote file_get_contents', 'D raw script/style tag', 'G8 iframe', 'D remote CDN asset', 'D Google Fonts', 'A7 ABSPATH as a path', 'A7 custom code', 'A7 tracking service' );
 $external_hits = 0;
 foreach ( $php_files as $rel => $abs ) {
 	$code = gk_code_only( $TOK[ $rel ] );
@@ -794,11 +805,20 @@ foreach ( $php_files as $rel => $abs ) {
 			if ( 'C1 whole superglobal' === $r[1] && preg_match( '/(?:isset|empty|count)\s*\(\s*$/', substr( $hay, max( 0, $off - 20 ), min( 20, $off ) ) ) ) {
 				continue;
 			}
+			if ( 'A7 custom code' === $r[1] && preg_match( '/retired|legacy|deprecat|migrat|upgrade|unset|strip/i', $rel . ' ' . $snip ) ) {
+				$sev = 'VERIFY';
+				$msg = 'Custom-code key in what looks like retired or migration code. Fine if it is only stripped and never stored or printed.';
+			}
 			if ( 'C1 filter_input' === $r[1] && preg_match( '/FILTER_(?:SANITIZE|VALIDATE)_/', $snip ) && ! preg_match( '/FILTER_(?:DEFAULT|UNSAFE_RAW)/', $snip ) ) {
 				continue;
 			}
 			$ctx = $snip . ' ' . gk_line_text( $rel, $line - 1 ) . ' ' . gk_line_text( $rel, $line - 2 ) . ' ' . gk_line_text( $rel, $line - 3 );
-			if ( 'A2 file write' === $r[1] && preg_match( '/\.php\b|<\?php/i', $ctx ) ) {
+			$ctx_code = '';
+			for ( $back = 0; $back <= 3; $back++ ) {
+				// Comments out: a phpcs:ignore naming WordPress.PHP.* is not a .php file.
+				$ctx_code .= ' ' . preg_replace( '#(?<![:\'"\w])//.*$|(?<![\'"\w])\#.*$|/\*.*?(?:\*/|$)|^\s*\*.*$#', '', gk_line_text( $rel, $line - $back ) );
+			}
+			if ( 'A2 file write' === $r[1] && preg_match( '/\.php\b|<\?php/i', $ctx_code ) ) {
 				$sev = 'BLOCKER';
 				$msg = 'Writes a .php file. Never write executable PHP anywhere, not even temporarily or opt-in (this was the ShieldXen rejection).';
 			}
@@ -806,6 +826,12 @@ foreach ( $php_files as $rel => $abs ) {
 				$external_hits++;
 			}
 			gk_add( $sev, $r[1], $msg, $rel, $line, $snip );
+		}
+	}
+	// A7: a PHP string literal that holds PHP source (an index.php guard written to uploads).
+	foreach ( $TOK[ $rel ] as $t ) {
+		if ( is_array( $t ) && in_array( $t[0], array( T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE ), true ) && false !== stripos( $t[1], '<?php' ) ) {
+			gk_add( 'WARN', 'A7 PHP source written', 'A string holding PHP source. If it is written to disk (e.g. a "Silence is golden" index.php guard in uploads), that is writing a PHP file, which reviewers reject. Use an empty index.html plus .htaccess instead.', $rel, $t[2], gk_line_text( $rel, $t[2] ) );
 		}
 	}
 	if ( preg_match_all( '/\$wpdb->(?:base_)?prefix\s*\.\s*([\'"])([^\'"]+)\1/', $code, $mm, PREG_OFFSET_CAPTURE | PREG_SET_ORDER ) ) {
@@ -854,11 +880,41 @@ foreach ( $js_files + $css_files as $rel => $abs ) {
 				}
 			}
 		}
+		if ( preg_match_all( '/\bcustom_?(?:css|js|javascript|scripts?|code|html)\b(?![\'"]?\s*:\s*false)/i', $src, $mm, PREG_OFFSET_CAPTURE ) ) {
+			foreach ( $mm[0] as $hit ) {
+				gk_add( preg_match( '/retired|legacy|deprecat|migrat/i', $rel ) ? 'VERIFY' : 'WARN', 'A7 custom code (JS)', 'Custom CSS/JS/code field in the UI. Saving arbitrary custom CSS or JavaScript is no longer allowed (A7). Block supports customCSS: false is fine.', $rel, gk_line_at( $src, $hit[1] ), $hit[0] );
+			}
+		}
+		if ( preg_match_all( '#graph\.facebook\.com|connect\.facebook\.net|\bfbq\s*\(|googletagmanager\.com|google-analytics\.com|\bgtag\s*\(|analytics\.tiktok\.com|\bttq\.(?:track|page)#i', $src, $mm, PREG_OFFSET_CAPTURE ) ) {
+			foreach ( $mm[0] as $hit ) {
+				gk_add( 'WARN', 'A7 tracking service', 'Ad or analytics pixel in JS. Needs explicit visitor consent before it fires, off by default, with no setting that bypasses consent (A7).', $rel, gk_line_at( $src, $hit[1] ), $hit[0] );
+				$external_hits++;
+			}
+		}
 		if ( preg_match_all( '/(?<![\w.$])eval\s*\(|new\s+Function\s*\(/', $src, $mm, PREG_OFFSET_CAPTURE ) ) {
 			foreach ( $mm[0] as $hit ) {
 				gk_add( 'VERIFY', 'G4 JS eval', 'eval / new Function in JS. Remove it unless it is unavoidable.', $rel, gk_line_at( $src, $hit[1] ), $hit[0] );
 			}
 		}
+	}
+}
+
+/* A7: PHP libraries that can clash with another plugin's copy (Shaped Funnel: src/Offers/Adapters/Stripe.php). */
+$LIBS = '/^(?:stripe|stripeclient|phpmailer|smtp|pop3|parsedown|parsedownextra|mustache|twig|tcpdf|fpdf|fpdi|dompdf|mpdf|simplexlsx|simplexlsxgen|phpexcel|phpspreadsheet|spyc|requests|carbon|guzzle|mobile_detect|mobiledetect|jwt|firebasejwt|qrcode|qrlib|htmlpurifier|simple_html_dom|simplehtmldom|parsecsv|plates|pimple|monolog|predis|aws|paypal|braintree|square|mollie|twilio|mailchimp|sendgrid|oauth|oauth2|tgm-plugin-activation|class-tgm-plugin-activation|cmb2|acf|redux|freemius|action-scheduler|wp-background-process|wp-async-request)(?:\.class)?\.php$/i';
+foreach ( $php_files as $rel => $abs ) {
+	$base = basename( $rel );
+	if ( preg_match( $LIBS, $base ) ) {
+		$has_ns = (bool) preg_match( '/^\s*namespace\s+[A-Za-z]/m', (string) file_get_contents( $abs ) );
+		gk_add( $has_ns ? 'VERIFY' : 'WARN', 'A7 library conflict', ( $has_ns ? 'Namespaced file' : 'Un-namespaced file' ) . " named after a well-known library ($base). The automated pre-review flagged src/Offers/Adapters/Stripe.php on Shaped Funnel as 'PHP libraries that might conflict'. If it is a bundled copy, load it with Composer and prefix it (Strauss, Mozart, PHP-Scoper); if it is your own adapter, rename it (StripeGateway.php) and keep it in your namespace.", $rel, 1 );
+	}
+}
+$vendor_php = array_filter( array_keys( $files ), static function ( $r ) {
+	return (bool) preg_match( '#(^|/)vendor/(?!composer/|autoload\.php)[^/]+/.+\.php$#', $r );
+} );
+if ( $vendor_php ) {
+	$cj = isset( $files['composer.json'] ) ? (string) file_get_contents( $files['composer.json'] ) : '';
+	if ( ! preg_match( '/strauss|mozart|php-scoper|humbug\/php-scoper/i', $cj ) ) {
+		gk_add( 'WARN', 'A7 library conflict', count( $vendor_php ) . ' PHP files ship in vendor/ without namespace prefixing. Another plugin can load a different version of the same library first. Prefix them with Strauss, Mozart or PHP-Scoper (vendor-prefixed/), or guard with class_exists() if the library is stable.', 'vendor/', 0 );
 	}
 }
 
@@ -921,7 +977,11 @@ foreach ( $INV as $e ) {
 		continue;
 	}
 	$nv = gk_norm( $e['val'] );
-	$ok = 'nonce action' === $e['kind'] && in_array( $e['val'], array( 'wp_rest', 'updates', 'bulk-plugins' ), true );
+	$ok = 'nonce action' === $e['kind'] && ( in_array( $e['val'], array( 'wp_rest', 'updates', 'bulk-plugins', 'wc_store_api' ), true ) || preg_match( '/^woocommerce-/', $e['val'] ) );
+	// WooCommerce / Action Scheduler tables the plugin reads are theirs, not names it creates.
+	if ( 'DB table' === $e['kind'] && preg_match( '/^(?:woocommerce_|wc_|actionscheduler_)/', $e['val'] ) ) {
+		$ok = true;
+	}
 	foreach ( $accepted as $ap ) {
 		if ( '' !== $ap && 0 === strpos( $nv, $ap ) ) {
 			$ok = true;
@@ -1227,6 +1287,11 @@ if ( ! empty( $H['Plugin Name'] ) ) {
 		$b = preg_replace( '/[^a-z0-9]/', '', strtolower( $b ) );
 		if ( strlen( $b ) >= 4 ) {
 			$brands[] = $b;
+			// The brand without a generic tail: "ShapedPlugin" -> "shaped" (Shaped Funnel was not name-flagged).
+			$stem = preg_replace( '/(?:plugins?|wp|dev|devs|studio|labs?|team|inc|themes?|soft|software|hq|io|tech|digital|media|web|apps?)$/', '', $b );
+			if ( $stem !== $b && strlen( $stem ) >= 4 ) {
+				$brands[] = $stem;
+			}
 		}
 	}
 	$brands  = array_values( array_unique( $brands ) );

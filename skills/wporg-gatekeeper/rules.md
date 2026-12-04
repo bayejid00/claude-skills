@@ -1,12 +1,13 @@
 # WordPress.org Plugin Submission Rules: Pre-Submit Checklist
 
-Compiled 2026-11-22, updated 2026-11-26. Sources:
+Compiled 2026-11-22, updated 2026-12-04. Sources:
 
 - **[EMAIL]**: every message from `plugins@wordpress.org` in the infinitytechcare and bayejid00 inboxes, read one by one:
   - *Profit Margin Calculator for WooCommerce*: submitted 11 Dec 2025, reviewed 17 Dec 2025 (Review ID `F1 profit-margin-calculator/infinitytechcare/17Dec25/T1`), approved 24 Dec 2025.
   - *ShieldXen*: submitted 9 Nov 2026, reviewed 13 Nov 2026 (Review ID `F1 shieldxen/infinitytechcare/13Nov26/T3`), approved 16 Nov 2026.
   - *Hotspot Product Explorer*: submitted about 22 Nov 2026. Automated naming pre-review on 24 Nov 2026 (Review ID `AUTOPREREVIEW TRM hotspot-product-explorer/infinitytechcare/24Nov26/T2`), pended for a generic name. See A6. Renamed to *Calloutix – Interactive Product Hotspots* and approved on 25 Nov 2026.
   - *Filtrova – Filterable Post Show* (bayejid00): submitted 25 Nov 2026, automated pre-review pended it 26 Nov 2026 (Review ID `AUTOPREREVIEW filtrova-filterable-post-show/bayejid00/26Nov26/T1`). See A5.
+  - *Shaped Funnel* (shapedplugin): 1.0.0 submitted about 1 Dec 2026, automated pre-review pended it 4 Dec 2026 (Review ID `AUTOPREREVIEW shaped-funnel/shapedplugin/3Dec26/T1 3Dec26/4.5A1`). The first pre-review that also listed **technical issues with file:line examples**. See A7. 1.0.1 fixed all of them (upload and reply pending).
   - Submission confirmations, approval/SVN emails, and the "WordPress 7.0 / 7.1 / 7.2 is imminent" emails.
 - **[COMMON]**: Plugin Review Team "Common issues" page, https://developer.wordpress.org/plugins/wordpress-org/common-issues/ (last modified 20 Mar 2026). The team builds it from excerpts of its review emails.
 - **[G#n]**: Detailed Plugin Guidelines, https://developer.wordpress.org/plugins/wordpress-org/detailed-plugin-guidelines/ (last modified 11 Mar 2026).
@@ -27,6 +28,7 @@ Profit Margin and ShieldXen were approved after **exactly one** fix round, and C
 | A3 | ShieldXen | **Unclosed ob_start()** | `src/Admin/Admin.php:83`: `ob_start(static function ($html) use ($nonce) {… preg_replace('/<script…/', …)})`. The buffer was never closed for the rest of the admin request. | Removed output buffering. A static Content-Security-Policy header is sent instead. |
 | A5 | Filtrova – Filterable Post Show | **Have you read the guidelines and this plugin complies with them?** (automated pre-review, no file:line given) | The tool "detected patterns" for two guidelines: *"Any included code must be GPL-compatible"* (G1 & G4: the four freedoms, including studying the **source**) and *"Plugins must not restrict or lock functionality"* (G1, G5 & G9, SaaS clarified in G6). The scanner had no check for either, so it passed. | Fixed 26 Nov 2026 (upload and reply pending). All code was already original, GPLv2 or later and unminified. The locked-functionality match was dormant upsell code in the block editor, switched off by an empty Pro URL: options tagged `pro`, `isPro` / `proUrl` flags, variables named `locked`, PRO labels, an "… is part of Filtrova Pro" note, a promo box and Pro-only CSS. All of it was removed from the free plugin. The Pro add-on now adds its own options through a generic `wp.hooks` filter (`fpshow.editor.options`) and its controls through `fpshow.editor.slot`. |
 | A6 | Hotspot Product Explorer | **Is the name of this plugin descriptive and distinctive, and does it respect the trademarks and project names of others?** (automated pre-review, before any human review) | Display name "Hotspot Product Explorer", slug `hotspot-product-explorer`. The AI said it is *"a generic descriptive name that begins with a functional term and does not include a distinctive identifier"*, and suggested "InfinityTechCare Product Hotspot Explorer" / `infinitytechcare-product-hotspot-explorer`. | Renamed to "Calloutix – Interactive Product Hotspots" (a coined word first) and replied with the new permalink; approved 25 Nov 2026. |
+| A7 | Shaped Funnel | **Have you read the guidelines…** (G7/G9 tracking, G11 admin) **+ Have you checked for common technical issues?** (automated pre-review with AI file:line examples) | Custom JS/CSS saved per funnel and step and printed by a `CustomCode` class; Meta Conversions API sending hashed email/phone when "Consent Handling" was set to Off; `src/Offers/Adapters/Stripe.php` (library conflict); `src/Analytics/ReportCsv.php:239` `array( ABSPATH, WP_CONTENT_DIR )`; `src/Data/SchemaValidator.php:685` `mysqli_errno($dbh)`; 28 REST routes whose `permission_callback` was `$this->permission( self::ROUTE_X )`. Also a generic "nonces and permissions" item. | 1.0.1: custom code removed (old keys only stripped on import), Meta CAPI removed, `Stripe.php` removed (own namespaced adapters over `wp_remote_request()`), CSV temp file under `wp_upload_dir()/<slug>/` and deleted after use, no `mysqli_*`, every route's `permission_callback` calls `current_user_can()` inline. See A7. |
 
 ### A1. Prefix rules, in detail [EMAIL] [COMMON]
 
@@ -154,6 +156,37 @@ This check now runs **automatically, before the human review**. Hotspot Product 
   - **Your own brand works only if nobody else owns it.** infinitytechcare.com belongs to an unrelated Odoo ERP company, so "InfinityTechCare …" would imply affiliation.
   - **The brand must lead the slug too.** Brand only (`calloutix`) and brand plus descriptor both pass. The plugin ended up as `calloutix-interactive-product-hotspots`, which matches the slug WordPress.org derives from the display name "Calloutix – Interactive Product Hotspots". The descriptor is then fixed in the URL forever, and the text domain gets long. Keep the prefix short (`calloutix`) whichever slug you pick.
 
+### A7. Automated pre-review with technical issues (Shaped Funnel, Dec 2026) [EMAIL]
+
+From Dec 2026 the `AUTOPREREVIEW …/T1` email has **two** checklists: "Have you read the guidelines…" (guideline patterns, as in A5) and **"Have you checked for common technical issues?"**, where the AI quotes `file:line` examples. Each quoted line is only an example: the email says to search the whole codebase for the same class of problem. The scanner's `A7 …` rules mimic these.
+
+- [ ] **No arbitrary custom CSS, JavaScript or PHP.** New hard rule: a plugin may not let users save custom CSS/JS/PHP and print it, not even admins, not even with a CSS filter ("CSS filtering does not prevent arbitrary CSS").
+  - Flagged: funnel and step settings with custom JS and CSS, stored verbatim and printed on step pages by a `CustomCode` class.
+  - Fix: remove the fields, the meta/options, the output code and the import/export members. Ask for values (a colour, a pixel ID, a selector) and generate the code. Core already has Additional CSS in the Customizer and Site Editor.
+  - Keep a list of the retired keys only to strip them from old export files, and never store or print them.
+  - Block `supports.customCSS: false` is fine.
+- [ ] **No tracking without explicit consent, and no switch that bypasses it (G7, G9).**
+  - Flagged: "Setting Consent Handling to Off bypasses visitor consent, allowing the configured Meta Conversions API to send hashed customer email and phone data." Hashing does not make it anonymous.
+  - Any pixel or server-side conversions API (Meta, Google, TikTok, LinkedIn, …) must wait for the visitor's explicit consent, be off by default, and have **no** "consent off / always send" option. Otherwise remove the integration (Shaped Funnel 1.0.1 removed it).
+  - **Google Analytics may not track wp-admin usage in any form, even opt-in.**
+  - First-party measurement stored in the site's own database is fine: say so in the readme and in the reply (no IP, no cookies, nothing sent out, can be switched off).
+- [ ] **Bundled PHP libraries must not clash with another plugin's copy.**
+  - Flagged: `src/Offers/Adapters/Stripe.php`. A file named after a well-known library looks like a bundled SDK.
+  - Fix: load third-party libraries with Composer and prefix their namespaces (Strauss, Mozart or PHP-Scoper into `vendor-prefixed/`), or guard stable ones with `class_exists()`. For your own adapter, use a distinct name inside your namespace (`StripeGateway.php`) and call the service through `wp_remote_request()`.
+- [ ] **No `ABSPATH` or `WP_CONTENT_DIR` to find or compare paths**, not even in a read-only check.
+  - Flagged: `foreach ( array( ABSPATH, WP_CONTENT_DIR ) as $root )` in a temp-directory reachability check. The AI also explained the bug it caused: valid temp dirs inside the install were rejected and CSV attachments dropped.
+  - Fix: write to `wp_upload_dir()['basedir'] . '/<slug>/…'`, protect the folder, use an unguessable file name, and delete the file after use (`wp_delete_file()`).
+  - `require_once ABSPATH . 'wp-admin/includes/…'` for core admin files is still the normal pattern.
+- [ ] **No direct `mysqli_*` / `mysql_*` calls**, even only to read an error code. `mysqli_errno( $dbh )` was flagged as "Unsafe SQL calls". Use `$wpdb` only (`$wpdb->last_error`, `$wpdb->prepare()`).
+- [ ] **Make every REST permission check visible where the route is registered.**
+  - Flagged: 28 routes whose `permission_callback` was `$this->permission( self::ROUTE_X )`, a helper that returns a closure. The tool cannot see what it checks, so it reports them all.
+  - Fix: `'permission_callback' => static fn( WP_REST_Request $r ) => Permissions::authorize( current_user_can( 'manage_x' ), self::ROUTE, $r )`. The `current_user_can()` is now in the registration, and the helper can still do the rest.
+  - Intentionally public routes use `'__return_true'` (the email says so explicitly), with a code comment saying why and what protects them (order key, rate limit, spam check, published-only). Explain them in one line in the reply.
+- [ ] **Nonces and permissions** (generic item): every `$_GET`/`$_POST`/`$_REQUEST` handler that changes data has a nonce **and** `current_user_can()`. Email links and payment webhooks can't carry nonces: use a single-use token or a provider signature compared with `hash_equals()`, and mention it in the reply.
+- [ ] **Guideline 11** was listed as a pattern to check: notices limited to your screens and the Plugins screen, capability-gated and dismissible. The activation redirect skips bulk, network, AJAX, cron and WP-CLI activations.
+- [ ] **Don't write PHP files, not even guards.** An `index.php` containing `<?php // Silence is golden.` written into uploads is writing PHP (A2). Use an empty `index.html` plus a deny-all `.htaccess`.
+- [ ] **A general AI code review is not enough.** It reads for bugs; the pre-review reads for these patterns. Run `scan.php` and check every A5 and A7 item yourself.
+
 ---
 
 ## Part B. Process rules from the review emails
@@ -180,7 +213,7 @@ This check now runs **automatically, before the human review**. Hotspot Product 
 ### B2. When the review email arrives
 - [ ] Know which stage you are in. Reviews come in stages, and each one is a separate "Review in Progress" email in the same thread:
   1. **Automated naming pre-review**: Review ID starts with `AUTOPREREVIEW TRM`, about two days after submitting, and only when the name looks generic. It is partly AI-written, and the AI parts are marked with ✨. It covers only the name, slug and trademarks (A6).
-  2. **Automated guideline pre-review**: Review ID `AUTOPREREVIEW <slug>/<user>/<date>/T1 …`, about a day after submitting. It lists guideline patterns its tools matched, not code lines (A5).
+  2. **Automated guideline pre-review**: Review ID `AUTOPREREVIEW <slug>/<user>/<date>/T1 …`, one to three days after submitting. It lists the guideline patterns its tools matched (A5) and, since Dec 2026, a "common technical issues" section with AI-written `file:line` examples (A7). AI items carry an emoji, and the email says they are "quite accurate".
   3. **First human review**: the Review ID started with `F1` for Profit Margin and ShieldXen. It covers code, security and guidelines, and is deliberately basic.
   4. **Full in-depth review** of the whole plugin after your first fixes (A4).
 - [ ] Read the whole email and **every linked doc**. Then **search your whole codebase for other occurrences** of each issue. Reviewers show examples, not every case.
@@ -188,7 +221,7 @@ This check now runs **automatically, before the human review**. Hotspot Product 
 - [ ] **Bump the version**, test on a clean WP with `WP_DEBUG` on, and run Plugin Check again.
 - [ ] Upload the fixed zip via **"Add your plugin"**. You can re-upload during the review, and the team always checks the latest upload.
 - [ ] **Reply in the same review thread.** Not a new email, and not a reply to the submission confirmation.
-- [ ] Keep the reply **short**: no AI filler and no full changelog, because they re-review the entire plugin anyway. Template in Part H.
+- [ ] Keep the reply **short**: no AI filler and **do not list the changes**. The Dec 2026 email says: "Do not list the changes made, we don't need that, we will review the entire plugin again". Give only context or clarifications that help the reviewer (why a route is public, why a link uses a token instead of a nonce, that data stays on the site). Template in Part H.
 - [ ] To change the slug, **state the exact desired permalink in the reply body**. Changing the display name does not change the slug.
 - [ ] Make real progress each round. If only a few issues are fixed, or the update fatals on activation, the plugin **may be rejected and never re-reviewed**.
 - [ ] Don't ask for a status update unless you have waited **a month or more**. If you replied, you are in the queue.
@@ -277,6 +310,7 @@ This check now runs **automatically, before the human review**. Hotspot Product 
 
 ### C3. Database
 - [ ] Every query with variable data goes through `$wpdb->prepare()`.
+- [ ] Never call `mysqli_*` or `mysql_*` directly, even to read an error code (A7). Use `$wpdb->last_error`.
 - [ ] For `IN ( … )` lists, build one placeholder per item: `implode( ', ', array_fill( 0, count( $ids ), '%d' ) )`.
 - [ ] Use `%i` for identifiers on WordPress 6.2+.
 
@@ -290,7 +324,8 @@ This check now runs **automatically, before the human review**. Hotspot Product 
 - [ ] Never load `wp-load.php`, `wp-config.php` or `wp-blog-header.php` directly. Use `admin-ajax.php`, `admin-post.php` or the REST API.
 
 ### C6. REST and AJAX
-- [ ] Every `register_rest_route()` has a real `permission_callback`. `__return_true` is only acceptable for genuinely public, read-only data.
+- [ ] Every `register_rest_route()` has a real `permission_callback`, and the `current_user_can()` is visible in the registration, not hidden behind a helper that returns a callback (A7).
+- [ ] `__return_true` is for intentionally public endpoints only (public data, or shopper actions protected some other way such as an order key, rate limit or spam check). Comment why in the code and explain it in the reply.
 - [ ] Every `wp_ajax_*` and `admin_post_*` handler checks a capability and a nonce.
 - [ ] `wp_ajax_nopriv_*` handlers expose nothing privileged.
 - [ ] Use `wp_safe_redirect()` followed by `exit`.
@@ -306,6 +341,8 @@ This check now runs **automatically, before the human review**. Hotspot Product 
   - no `error_reporting()`
   - no `date_default_timezone_set()`, because WordPress expects UTC and changing it breaks the GMT functions
 - [ ] **HTTP API, not cURL**: use `wp_remote_get`, `wp_remote_post`, `wp_safe_remote_*`. For cURL options, use the `http_api_curl` hook. cURL inside third-party vendor libraries is OK.
+- [ ] **No arbitrary custom CSS/JS/PHP fields** (A7): users may not save code that the plugin prints. Ask for values and generate the code.
+- [ ] **Bundled PHP libraries are prefixed** (Strauss, Mozart, PHP-Scoper) so they can't clash with another plugin's copy (A7).
 - [ ] **Enqueue everything**: no raw `<script>`, `<style>` or `<link rel="stylesheet">` in PHP output.
   - `wp_register_script` / `wp_enqueue_script` and `wp_register_style` / `wp_enqueue_style`
   - inline code via `wp_add_inline_script` and `wp_add_inline_style`
@@ -352,6 +389,7 @@ This check now runs **automatically, before the human review**. Hotspot Product 
 - [ ] **G7 No tracking without consent**: contacting any external server requires an explicit **opt-in**, such as registration or a settings checkbox.
   - Document what data is collected and why in the readme, with a privacy policy link.
   - Not OK: auto-collecting data, tricking users into submitting data, offloading assets unrelated to a service, undocumented external data (blocklists), or ad networks that track.
+  - Visitor tracking (pixels, conversions APIs) needs the **visitor's** explicit consent before anything is sent, off by default, with no setting that bypasses consent. Google Analytics in wp-admin is not allowed at all (A7).
 - [ ] **G8 No remote executable code**:
   - no updates or plugin/theme installs from non-WordPress.org servers
   - no installing a premium version of the same plugin
@@ -454,17 +492,17 @@ php ~/.claude/skills/wporg-gatekeeper/scripts/scan.php .
 # 5. Build the zip: the top folder must be the slug, and it must leave out dev files
 ```
 
-**Reply template.** This follows the reply that got ShieldXen approved in one round: short, one line per issue, then testing.
+**Reply template.** Short. Since the Dec 2026 emails the team says **"Do not list the changes made"**: state that everything was fixed and tested, then give only the clarifications a reviewer needs. (ShieldXen's one-line-per-issue reply in Nov 2026 was approved, but don't do it any more.)
 
 ```
 Hi,
 
-Thanks for the review. I've uploaded version X.Y.Z.
+Thanks for the review. I've uploaded version X.Y.Z, which addresses all the reported issues and the similar cases I found in the rest of the code. Tested on a clean install with WP_DEBUG on, and Plugin Check reports no errors.
 
-- <Issue title 1>: <one sentence on what changed>.
-- <Issue title 2>: <one sentence on what changed>.
-
-I also searched the rest of the code for similar cases and fixed them. Tested on a clean install with WP_DEBUG on, and Plugin Check reports no errors.
+[Only clarifications the reviewer needs, one line each, for example:]
+- The REST routes left with __return_true are public on purpose: <what they are, and what protects them>.
+- <Endpoint> is opened from an email link / called by <provider>, so it is verified with a single-use token / the provider's signature instead of a nonce.
+- <Feature> stores its data only in the site's own database and sends nothing to external services.
 
 [Only if needed: Please change the permalink to: <desired-slug>]
 
@@ -479,6 +517,7 @@ Hi,
 
 Thanks for the review. I've uploaded version X.Y.Z.
 
+- [For an A7 email, use the main template above instead, with its clarification lines.]
 - GPL: all included code is GPL-compatible. Bundled libraries: <Library> <version> (<license>), <Library> <version> (<license>). They are credited in the readme. Minified files ship with their source [or: source and build steps are in <public repo URL>].
 - Locked functionality: no feature is restricted. [If you removed something: I removed the disabled Pro options from the settings.] The Pro version is a separate plugin that is not hosted on WordPress.org.
 
