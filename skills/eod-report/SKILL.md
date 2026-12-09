@@ -1,7 +1,7 @@
 ---
 name: eod-report
 description: Writes the user's End of Day (EOD) report from the work actually done in the session — a dated heading, then a numbered list with one entry per plugin or task and short detail bullets (what was checked, fixed, released, deployed or pushed), ending with the collaboration line. Use when the user says "EOD", "make an EOD", "end of day report", "daily report", "write today's report", or pastes a previous EOD and asks for one like it.
-version: 1.1.0
+version: 1.2.0
 ---
 
 # EOD Report
@@ -49,7 +49,7 @@ N. **Collaboration:** worked with team members as expected.
 If the user asks for the short style instead, use one plain line per item, no bullets or bold:
 
 ```
-End of Day (EOD) Report – <Weekday>, <Mon DD, YYYY>
+**End of Day (EOD) Report – <Weekday>, <Mon DD, YYYY>**
 
 QC and released <Product> <version>.
 Fixed <issue> in <Product>, then released <version> to WordPress.org.
@@ -60,6 +60,7 @@ And collaborate with members works as expected.
 ## Rules
 
 - **Window:** only work done between 08:00 local and now, from all Claude Code conversations plus the worklog and git, not just this session.
+- **Heading always bold:** `**End of Day (EOD) Report – <Weekday>, <Mon DD, YYYY>**` in every style (default and short), and the Next Day Plan heading too when one is added.
 - **Date:** today's date, with the weekday, e.g. `Wednesday, Nov 25, 2026`. Check the date; do not copy it from the user's example.
 - **One entry per product.** Use the product's public name, with the former name in brackets when it was renamed (e.g. "Reno Product Gallery (formerly WooGallery)"). Put the released version in the title.
 - **2–5 detail bullets per entry**, each a short past-tense line in plain user terms: "Fixed YouTube videos not playing in the Video block in the editor", not internal file or class names.
