@@ -1,7 +1,7 @@
 ---
 name: compare-code
 description: Compare current branch with its base branch (master/main) for a WordPress plugin, review only the changed code against WordPress Coding Standards (WPCS), PSR-4, PSR-12, security, Gutenberg/JS, REST, performance and upgrade-path rules, verify every finding, give a definitive release decision, and generate a readme.txt-style changelog. Use when the user asks to "compare with master", "compare code", "release review of this branch", "is this branch release ready", or wants a branch review plus changelog.
-version: 1.13.0
+version: 1.14.0
 ---
 
 # Compare Code with Base Branch
@@ -110,7 +110,7 @@ curl -sg 'https://api.wordpress.org/plugins/info/1.2/?action=plugin_information&
 Rules:
 - **WordPress `Tested up to`** (readme.txt is authoritative; WordPress.org reads only the readme): compare **major.minor** only — WordPress.org ignores the patch part, so `7.1` is current when latest is `7.1.4`. Behind latest major.minor ⇒ **WARNING** (WordPress.org shows "This plugin hasn't been tested with the latest 3 major releases" after enough lag, and the plugin looks unmaintained). If the plugin header also declares `Tested up to`, it must match the readme.
 - **`WC tested up to`** (main plugin file header): compare **major.minor** — WooCommerce compares major.minor and shows "not tested with your active WooCommerce version" in the plugins screen and WC status when the active version is newer. Behind latest major.minor ⇒ **WARNING**. Patch-only lag (e.g. 11.2.0 vs 11.2.2) ⇒ OK, mention as Info only.
-- Declared version **higher** than the latest release (unreleased/beta) ⇒ **WARNING** — cannot be honestly tested.
+- Declared version **higher** than the latest release (unreleased/beta) ⇒ **WARNING** — cannot be honestly tested. **Exception — WordPress 7.2:** `Tested up to: 7.2` is ✅ Current for every plugin on this machine: the team tested against WordPress 7.2 RC4/RC5 (owner decision, Dec 08, 2026). No finding, no checklist item; show "✅ Tested on 7.2 RC4/RC5" in the Compatibility Headers table. Covers 7.2 only; any other pre-release version still follows this rule.
 - If the API call fails (offline), say so in Limitations and mark the check "not verified"; do not guess the latest version.
 - Bumping these values is a release task, not proof of testing: the fix text must say "test against X.Y, then bump", never "just change the number".
 - Changelog: add `Tested: WordPress X.Y.Z compatibility.` / `Tested: WooCommerce X.Y.Z compatibility.` only when the header/readme actually declares that version (see Section 6). If the fix is pending, note in the summary that the `Tested:` line must be added together with the bump.
@@ -493,8 +493,10 @@ Record the outcome in the report as a short table: entry, fix commit(s), evidenc
 
 **Prefixes (only these, in this order):**
 - **New:** new features, options, blocks, templates, integrations — each line names the feature **and the user benefit** (what the user can now do, or what it saves them), e.g. `New: Album layout to group galleries into one page, so visitors can browse every collection from a single place.`
-- **Improved:** enhanced behavior, UI/UX changes, options moved or renamed, performance users notice
-- **Fixed:** bug and security fixes for **released** behavior, in user terms
+- **Improved:** enhanced behavior, UI/UX changes, options moved or renamed, performance users notice — each line names the change **and the user benefit** (what is now easier, faster, safer or clearer for them), e.g. `Improved: Galleries & Albums now lists the pages showing each album, so you can see what an edit will change before you make it.`
+- **Fixed:** bug and security fixes for **released** behavior, in user terms — each line says what now works **and what that gives the user**, written as the working result rather than the broken symptom, e.g. `Fixed: Load More in the Media Library now keeps loading past 400 items, so you can reach every image in a large library.`
+
+**User benefit on every New / Improved / Fixed line.** Lead with what the user sees, then add the benefit, usually as a "so you can …" or "so visitors …" clause. Don't describe the mechanism. When the benefit is already obvious from the result (e.g. "titles with symbols now read correctly"), don't add a filler clause. `Updated:` and `Tested:` lines need no benefit clause.
 - **Updated:** `.pot` file, bundled libraries the user notices
 - **Tested:** WordPress / WooCommerce / PHP compatibility, from the plugin header / readme
 
@@ -580,7 +582,9 @@ State limitations honestly instead of claiming "Confidence: High" by default.
 Save to the plugin root (do **not** commit them unless asked; warn if the release-zip script would ship them and suggest adding them to its excludes):
 
 1. **`CODE_REVIEW_REPORT_FOR_[BRANCH_NAME].md`** — header, comparison summary, findings, summary table, release decision, overall assessment. Replace `/` in branch names with `-`.
-2. **`CHANGELOG.md`** — prepend the new version block above existing entries; if the version block already exists, replace it rather than duplicating.
+2. **Changelog file:**
+   - If `CHANGELOG.md` is missing, or has no block for this version, prepend the new version block to it, above existing entries.
+   - If the team's developer already added a block for this version to `CHANGELOG.md`, never touch it. Write the generated block to **`changelog-vX.Y.Z.md`** at the plugin root (e.g. `changelog-v1.1.1.md`), overwriting an older copy of that same file. Say in the summary that the team's entry was kept and where the generated one is.
 
 ## Execution Order
 
