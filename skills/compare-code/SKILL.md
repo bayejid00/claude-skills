@@ -1,7 +1,7 @@
 ---
 name: compare-code
 description: Compare current branch with its base branch (master/main) for a WordPress plugin, review only the changed code against WordPress Coding Standards (WPCS), PSR-4, PSR-12, security, Gutenberg/JS, REST, performance and upgrade-path rules, verify every finding, give a definitive release decision, and generate a readme.txt-style changelog. Use when the user asks to "compare with master", "compare code", "release review of this branch", "is this branch release ready", or wants a branch review plus changelog.
-version: 1.14.0
+version: 1.15.0
 ---
 
 # Compare Code with Base Branch
@@ -207,18 +207,24 @@ for r in errs:
 for code, rs in sorted(by.items(), key=lambda x: -len(x[1])):
     locs = ', '.join('%s:%s' % (r['file'], r['line']) for r in rs[:5]) + (' …+%d more' % (len(rs) - 5) if len(rs) > 5 else '')
     print('\n[%d] %s\n  %s\n  %s' % (len(rs), code, rs[0]['message'][:200], locs))
+print('\nWarnings by code:')
+for code, n in collections.Counter(r['code'] for r in warns).most_common(10):
+    print('  %5d  %s' % (n, code))
 PY
 ```
 
-Rules:
-- **Errors:** list every error code in the report (count, message, up to 5 `file:line` locations plus "+N more"). Mark each code **introduced** (at least one location is on a line this diff added) or **pre-existing**.
-- **Warnings:** report the **total count only**. Do not list them, and do not raise findings from them, unless one is also a real security issue you verified in Section 2.
+Rules. **Plugin Check ERROR = must fix. Plugin Check WARNING = should fix.**
+- **Errors:** list every error code in the report (count, message, up to 5 `file:line` locations plus "+N more"). Mark each code **introduced** (at least one location is on a line this diff added) or **pre-existing**. Every error that is not a false positive goes in **Must fix before release**, introduced and pre-existing alike. Never file one as Info, "can defer", "expected" or "intentional".
+- **False positive — only these two cases:** (1) the file does not ship: check the release-zip script (allowlist, `.distignore`, excludes), e.g. `src/`, `tests/`, dotfiles, a developer `README.md`; (2) the rule cannot apply to this plugin, e.g. `plugin_updater_detected` or readme-header rules in a Pro plugin that is not on WordPress.org. A developer's note in the repo that lists an error as "expected" or "intentional", or a workaround kept for old WordPress versions, does **not** make it a false positive. Write the reason for each false positive in the table.
+- **Check the rule's real reason before you label an error.** Read the code's entry in Plugin Check's ruleset (`wp-content/plugins/plugin-check/phpcs-rulesets/plugin-check.ruleset.xml`) or the message. E.g. `Generic.PHP.ForbiddenFunctions.Found` for `wp_get_sidebars_widgets()` means a private core function (`@access private`); it is not a WordPress.org-only rule. Never guess "WordPress.org-only".
+- **The user also runs Plugin Check from the WP admin on the whole folder.** That run adds hits in `src/`, `tests/` and root dotfiles. When the user brings such a report, map every code to this table and explain the extra hits as files that don't ship.
+- **Warnings:** in the Section 4.1 table, give the total and the count per code (top 10). Put **one** "Should fix" checklist item for them in Section 5. Do not raise individual findings from warnings unless one is also a real security issue you verified in Section 2.
 - **Findings from errors** (verify each, per Section 3):
   - Security codes (`WordPress.Security.*`, `WordPress.DB.PreparedSQL*`, nonce/capability checks) ⇒ trace them as in Section 2B; a real exploitable one is **CRITICAL**, otherwise WARNING.
   - Guideline and directory codes (e.g. `library_core_files`, `OffloadedContent`, `plugin_header_no_license`, `missing_direct_file_access_protection`, `TextDomainMismatch`, `badly_named_files`, readme/header errors) ⇒ **WARNING**: WordPress.org review can reject or pend the plugin for them.
   - Group all non-security Plugin Check errors into **one** finding with a per-code list; each security code gets its own finding.
   - A false positive (e.g. a file the release zip excludes) is dropped from findings but still counted in the table, with the reason.
-- **Release checklist:** if Plugin Check reports any error that is not a false positive, put **one** checklist item for all of them in the Release Decision (Section 5) with a summary of the errors — introduced and pre-existing alike. Any such error means the status cannot be RELEASE READY.
+- **Release checklist:** if Plugin Check reports any error that is not a false positive, put **one** checklist item for all of them under **Must fix before release** in the Release Decision (Section 5), with a summary of the errors, introduced and pre-existing alike. Any such error means the status cannot be RELEASE READY.
 
 Report the result in the **Plugin Check** table (Section 4.1).
 
@@ -384,11 +390,12 @@ Omit WooCommerce rows when the plugin has no WC headers and does not require Woo
 
 ```markdown
 ## Plugin Check
-**Version:** 2.2.0 (latest: 2.2.0, fetched YYYY-MM-DD) · **Run on:** local install `<siteurl>` · **Errors:** N · **Warnings:** N (count only)
+**Version:** 2.2.0 (latest: 2.2.0, fetched YYYY-MM-DD) · **Run on:** local install `<siteurl>` · **Errors:** N (must fix: N, false positives: N) · **Warnings:** N (should fix; by code: `WordPress.Security.ValidatedSanitizedInput.InputNotSanitized` ×N, … top 10)
 
 | Count | Error code | Message | Locations | Introduced / Pre-existing | Finding |
 |-------|-----------|---------|-----------|---------------------------|---------|
-| 140 | WordPress.WP.I18n.TextDomainMismatch | Expected 'slug' but got 'x' | `admin/inc/config.php:25`, … +135 more | Pre-existing | W4 |
+| 140 | WordPress.WP.I18n.TextDomainMismatch | Expected 'slug' but got 'x' | `admin/inc/config.php:25`, … +135 more | Pre-existing | Must fix — W4 |
+| 7 | hidden_files | Hidden files are not permitted | `.eslintrc.js`, … | Pre-existing | False positive: not in the zip (`build-zip.js` allowlist) |
 ```
 If Plugin Check could not run, write "Not run: <reason>" in place of the table.
 
@@ -436,27 +443,31 @@ Same issue in several files = **one** finding listing all locations.
 
 **Status:** [ RELEASE READY ✅ | RELEASE WITH CONDITIONS ⚠️ | DO NOT RELEASE ❌ ]
 
-**Must fix before release:** - [ ] C1 …
-**Should fix before release:** - [ ] W1 …
-**Can defer:** - [ ] I1 …
-
-**Plugin Check errors** (only when Plugin Check reported errors that are not false positives):
+**Must fix before release:**
+- [ ] C1 …
 - [ ] Fix all N Plugin Check errors (findings W4, C2) — summary:
   - `WordPress.WP.I18n.TextDomainMismatch` ×140 — Expected 'slug' but got 'x' — `admin/inc/config.php:25`, … +135 more — pre-existing
   - `missing_direct_file_access_protection` ×3 — PHP file allows direct access — `inc/foo.php:1`, … — introduced
+  - False positives excluded: `hidden_files` ×7 (not in the zip), …
+
+**Should fix before release:**
+- [ ] W1 …
+- [ ] Reduce the N Plugin Check warnings — by code: `…` ×N, `…` ×N (top 10)
+
+**Can defer:** - [ ] I1 …
 
 ### Rationale
 [2–4 sentences: security posture, user impact, upgrade safety, compliance.]
 ```
 
 Plugin Check checklist rules:
-- **One** checkbox covers every Plugin Check error, with one summary line per error code: code, count, short message, up to 3 `file:line` locations plus "+N more", introduced / pre-existing. Do not split them across several checkboxes, and do not repeat the findings it references as separate checkboxes in the Must / Should lists.
-- Place it in its own **Plugin Check errors** block, right after the three lists. A Critical security code inside it is still marked 🔴 on its summary line and still forces DO NOT RELEASE.
-- No errors (or only false positives) ⇒ write "Plugin Check: 0 errors ✅". Not run ⇒ write "Plugin Check: not run — <reason>" so the gap is visible in the checklist.
-- Warnings never appear in this block (count only, in Section 4.1).
+- **One** checkbox under **Must fix before release** covers every Plugin Check error that is not a false positive, with one summary line per error code: code, count, short message, up to 3 `file:line` locations plus "+N more", introduced / pre-existing. End it with a "False positives excluded" line naming each excluded code and why. Do not split them across several checkboxes, and do not repeat the findings it references as separate checkboxes.
+- A Critical security code inside it is still marked 🔴 on its summary line and still forces DO NOT RELEASE.
+- No errors (or only false positives) ⇒ write "Plugin Check: 0 errors ✅" under Must fix, with the false-positive line. Not run ⇒ write "Plugin Check: not run — <reason>" so the gap is visible in the checklist.
+- **One** checkbox under **Should fix before release** covers the Plugin Check warnings: the total and the count per code (top 10). It does not by itself block RELEASE READY; a warning you verified as a real security issue becomes its own finding.
 
 **Criteria:**
-- **RELEASE READY:** no Critical, Warnings are minor/cosmetic, and 0 Plugin Check errors (false positives excluded)
+- **RELEASE READY:** no Critical, Warnings are minor/cosmetic, and 0 Plugin Check errors (only the two false-positive cases in Section 1.7 are excluded; "intentional" or "expected" errors still count)
 - **RELEASE WITH CONDITIONS:** no Critical, but Warnings that should be fixed first (list them)
 - **DO NOT RELEASE:** any Critical (security, data loss, fatal, broken existing content, guideline violation)
 
