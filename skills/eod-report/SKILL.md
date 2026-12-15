@@ -38,7 +38,8 @@ Run `~/bin/wl report` (or `~/bin/wl report YYYY-MM-DD` for another day). It prin
 1. **<Product name> (<version released>)**
    - <what was checked / reviewed (QC)>
    - <what was fixed, in user terms>
-   - <released to WordPress.org (trunk + tag) / sent the release zip with changelog / pushed to git>
+   - <released to WordPress.org (trunk + tag) / pushed to git>
+   - Sent the release zip to sir with changelog   ← Pro plugins: always, as the last bullet
 
 2. **<Next product or task>**
    - …
@@ -64,7 +65,8 @@ And collaborate with members works as expected.
 - **Date:** today's date, with the weekday, e.g. `Wednesday, Nov 25, 2026`. Check the date; do not copy it from the user's example.
 - **One entry per product.** Use the product's public name, with the former name in brackets when it was renamed (e.g. "Reno Product Gallery (formerly WooGallery)"). Put the released version in the title.
 - **2–5 detail bullets per entry**, each a short past-tense line in plain user terms: "Fixed YouTube videos not playing in the Video block in the editor", not internal file or class names.
-- **Say what happened to each release:** "released to WordPress.org (trunk + tag)", "tagged X.Y.Z (not deployed)", "sent the release zip with changelog" (Pro plugins), "pushed to git".
+- **Say what happened to each release:** "released to WordPress.org (trunk + tag)", "tagged X.Y.Z (not deployed)", "pushed to git".
+- **Pro plugins (released outside WordPress.org): always add the bullet `Sent the release zip to sir with changelog`** as the last detail of every Pro release entry (e.g. WP Carousel Pro, Real Testimonial Pro, Smart Swatches Pro). Use exactly this wording. In the short style, end the Pro line with ", and sent the release zip to sir with changelog."
 - **Group small repeated tasks** into one entry, e.g. a single "Readme 'not updated after a major release' notices" entry listing each plugin and what was added.
 - **Order:** the order the work was done, or the most important release first if the user prefers.
 - **Always end** with the collaboration line.
