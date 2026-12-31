@@ -1,7 +1,7 @@
 ---
 name: compare-code
 description: Compare current branch with its base branch (master/main) for a WordPress plugin, review only the changed code against WordPress Coding Standards (WPCS), PSR-4, PSR-12, security, Gutenberg/JS, REST, performance and upgrade-path rules, verify every finding, give a definitive release decision, and generate a readme.txt-style changelog. Use when the user asks to "compare with master", "compare code", "release review of this branch", "is this branch release ready", or wants a branch review plus changelog.
-version: 1.15.0
+version: 1.16.0
 ---
 
 # Compare Code with Base Branch
@@ -596,6 +596,7 @@ Save to the plugin root (do **not** commit them unless asked; warn if the releas
 2. **Changelog file:**
    - If `CHANGELOG.md` is missing, or has no block for this version, prepend the new version block to it, above existing entries.
    - If the team's developer already added a block for this version to `CHANGELOG.md`, never touch it. Write the generated block to **`changelog-vX.Y.Z.md`** at the plugin root (e.g. `changelog-v1.1.1.md`), overwriting an older copy of that same file. Say in the summary that the team's entry was kept and where the generated one is.
+3. **GitHub issue when not release ready:** if the decision is anything but RELEASE READY, hand the report to the developer as a GitHub issue (title `Release review: <branch> (<version>) – not release ready`, body `--body-file` the report, assigned to the branch's commit author). Update the branch's open issue instead of opening a second one; close it with the decision line once a later run is RELEASE READY. Full steps: pro-release skill, step 1.
 
 ## Execution Order
 

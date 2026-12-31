@@ -27,6 +27,7 @@ IFS=$'\t' read -r effort ctx five <<<"$(printf '%s' "$input" | "$jq_bin" -r '[
 	((.context_window.total_input_tokens // 0) | floor),
 	((.rate_limits.five_hour.used_percentage // -1) | floor)
 ] | @tsv' 2>/dev/null)"
+[ "${five:--1}" -ge 0 ] 2>/dev/null && printf '%s\n' "$five" >"$cfg/cache/five-hour-usage.txt" # read by Claude to respect a usage limit
 
 # Effort: max/xhigh burn the most thinking tokens, so show them in red.
 case "$effort" in
