@@ -5,7 +5,7 @@ Shared [Claude Code](https://claude.com/claude-code) skills for WordPress plugin
 | Skill | What it does |
 |-------|--------------|
 | [`compare-code`](skills/compare-code/SKILL.md) | Compares the current branch with `master`/`main`, reviews only the changed code (WPCS, PSR-4/PSR-12, security, Gutenberg, REST, performance, upgrade path), gives a release decision, and writes the changelog (Free: `= Version X.Y.Z – date =` with `* ` lines; Pro: `**Version X.Y.Z – date**` with `- ` lines). |
-| [`eod-report`](skills/eod-report/SKILL.md) | Writes the End of Day (EOD) report from the day's actual work: a dated heading and a numbered list per plugin or task with short details (checked, fixed, released, deployed, pushed). |
+| [`eod-report`](skills/eod-report/SKILL.md) | Writes the End of Day (EOD) report from the day's actual work: a dated heading and a numbered list per plugin or task with short details (checked, fixed, released, deployed, pushed), including the day's Asana activity (through Chrome when Asana is disconnected), and a Next Day Plan of priority releases and QC. |
 
 ## Install (once)
 
