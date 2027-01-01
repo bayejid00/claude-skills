@@ -1,5 +1,5 @@
 #!/bin/bash
-# Claude Code status line: caveman badge · effort · context tokens · 5-hour usage.
+# Claude Code status line: caveman badge · effort · context tokens · 5-hour usage · folder name.
 # Reads the status-line JSON on stdin. Uses no model tokens.
 
 input=$(cat)
@@ -7,6 +7,7 @@ cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 jq_bin=$(command -v jq || echo /usr/bin/jq)
 
 red=$'\033[31m'
+cyan=$'\033[36m'
 yellow=$'\033[33m'
 green=$'\033[32m'
 dim=$'\033[2m'
@@ -22,10 +23,11 @@ if [ -n "$cave" ]; then
 fi
 
 # One jq call. "-" is a placeholder: tab is IFS whitespace, so an empty field would shift the others.
-IFS=$'\t' read -r effort ctx five <<<"$(printf '%s' "$input" | "$jq_bin" -r '[
+IFS=$'\t' read -r effort ctx five dir <<<"$(printf '%s' "$input" | "$jq_bin" -r '[
 	(.effort.level // "-"),
 	((.context_window.total_input_tokens // 0) | floor),
-	((.rate_limits.five_hour.used_percentage // -1) | floor)
+	((.rate_limits.five_hour.used_percentage // -1) | floor),
+	(.workspace.project_dir // .workspace.current_dir // .cwd // "-")
 ] | @tsv' 2>/dev/null)"
 
 # Effort: max/xhigh burn the most thinking tokens, so show them in red.
@@ -59,6 +61,12 @@ if [ "${five:--1}" -ge 0 ] 2>/dev/null; then
 	fi
 	parts+=("${c}5h ${five}%${reset}")
 fi
+
+# Folder the session was started in (name only).
+case "$dir" in
+	- | "") ;;
+	*) parts+=("${cyan}${dir##*/}${reset}") ;;
+esac
 
 out=""
 for p in "${parts[@]}"; do
