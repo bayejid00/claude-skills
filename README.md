@@ -54,6 +54,10 @@ Add `--keep-connectors` if you use claude.ai connectors (Gmail, Notion, Slack, â
 
 Undo: restore `~/.claude/settings.json.bak-<date>` and delete the two links, `~/.claude/hooks/prompt-sharpener.js` and `~/.claude/statusline.sh`.
 
+## Git shortcuts (optional)
+
+[`git-shortcuts.md`](git-shortcuts.md): setup and use of `git rso` (show the state of `origin`) and `git rlb` (delete local branches that are gone from GitHub, with a `-n` preview).
+
 ## Contributing
 
 Edit `skills/<name>/SKILL.md`, bump `version:` in its frontmatter, and open a pull request.
