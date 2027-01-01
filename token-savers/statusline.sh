@@ -1,5 +1,5 @@
 #!/bin/bash
-# Claude Code status line: caveman badge · effort · context tokens · 5-hour usage · folder name.
+# Claude Code status line: caveman badge · effort · context tokens · 5-hour usage · folder name (git branch).
 # Reads the status-line JSON on stdin. Uses no model tokens.
 
 input=$(cat)
@@ -62,10 +62,13 @@ if [ "${five:--1}" -ge 0 ] 2>/dev/null; then
 	parts+=("${c}5h ${five}%${reset}")
 fi
 
-# Folder the session was started in (name only).
+# Folder the session was started in (name only), with its git branch, or the short commit when detached.
 case "$dir" in
 	- | "") ;;
-	*) parts+=("${cyan}${dir##*/}${reset}") ;;
+	*)
+		branch=$(git -C "$dir" symbolic-ref --quiet --short HEAD 2>/dev/null || git -C "$dir" rev-parse --short HEAD 2>/dev/null)
+		parts+=("${cyan}${dir##*/}${reset}${branch:+ ${dim}(${branch})${reset}}")
+		;;
 esac
 
 out=""
